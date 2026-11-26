@@ -3,6 +3,14 @@ package dev.crossbreeze.jetbrains
 import com.google.gson.*
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.WriteAction
+import com.intellij.notification.NotificationAction
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
+import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.components.*
 import com.intellij.ide.plugins.cl.PluginAwareClassLoader
 import com.intellij.openapi.fileChooser.*
@@ -132,8 +140,29 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         render()
     }
     private fun button(label: String, action: () -> Unit) = JButton(label).apply { addActionListener { attempt(action) } }
-    private fun attempt(action: () -> Unit) { try { action() } catch (e: Exception) { status.text = e.message ?: "Operation failed" } }
+    private fun attempt(action: () -> Unit) {
+        try { action() }
+        catch (e: ProcessCanceledException) { throw e }
+        catch (e: Exception) { reportError(e) }
+    }
+    private fun reportError(error: Throwable) {
+        Logger.getInstance(CrossBreezeImportPanel::class.java).warn("CrossBreeze operation failed", error)
+        val details = error.stackTraceToString()
+        NotificationGroupManager.getInstance().getNotificationGroup("CrossBreeze")
+            .createNotification("CrossBreeze operation failed", StringUtil.escapeXmlEntities(details).replace("\n", "<br>"), NotificationType.ERROR)
+            .addAction(NotificationAction.createSimple("Show full error") {
+                object : DialogWrapper(project) {
+                    init { title = "CrossBreeze Error"; init() }
+                    override fun createCenterPanel(): JComponent = JBScrollPane(JBTextArea(details).apply {
+                        isEditable = false; caretPosition = 0
+                    }).apply { preferredSize = java.awt.Dimension(800, 450) }
+                    override fun createActions(): Array<Action> = arrayOf(okAction)
+                }.show()
+            }).notify(project)
+    }
     private fun render() {
+        // Detached tables must not keep editors or listeners on the reused models.
+        tables.forEach { it.cellEditor?.cancelCellEditing(); it.model = DefaultTableModel() }
         content.removeAll(); tables.clear()
         content.add(button("Inspect language service") {
             ApplicationManager.getApplication().executeOnPooledThread {
@@ -142,7 +171,11 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
                         .getClients(CrossBreezeLspIntegrationProvider::class.java).firstOrNull()
                     client?.sendRequestSync(3000) { (it as CrossBreezeLanguageServer).status() }
                         ?: "Language service is not running. Open an XCSS or TypeScript file."
-                } catch (error: Exception) { error.message ?: "Status request failed" }
+                } catch (error: ProcessCanceledException) { throw error }
+                catch (error: Exception) {
+                    ApplicationManager.getApplication().invokeLater { if (!disposed) reportError(error) }
+                    return@executeOnPooledThread
+                }
                 ApplicationManager.getApplication().invokeLater { if (!disposed) diagnostics.text = report }
             }
         })
@@ -157,7 +190,10 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             if (!discard()) return@button
             SnapshotReceiver.start(this) { bytes ->
                 val parsed = parseSnapshot(bytes)
-                ApplicationManager.getApplication().invokeAndWait { check(!disposed) { "Destination project closed" }; accept(parsed) }
+                ApplicationManager.getApplication().invokeAndWait {
+                    check(!disposed) { "Destination project closed" }
+                    try { accept(parsed) } catch (error: Exception) { reportError(error); throw error }
+                }
             }
             status.text = "Waiting: run CrossFigma’s Send design tokens to CrossBreeze action."
         })
@@ -171,7 +207,12 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             }
         })
         snapshot = snapshot ?: state.snapshots[root.toString()]?.let { runCatching { parseSnapshot(it.toByteArray()) }.getOrNull() }
-        content.add(button("Open XCSS config in editor") { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())?.let { com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(it, true) } })
+        content.add(button("Open XCSS config in editor") {
+            val file = WriteAction.compute<com.intellij.openapi.vfs.VirtualFile?, RuntimeException> {
+                LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())
+            }
+            file?.let { com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(it, true) }
+        })
         content.add(button("Reload configuration") { if (discard()) render() })
         snapshot?.let { doc ->
             content.add(JBLabel("${doc.getAsJsonArray("collections").size()} collections · ${doc.getAsJsonArray("variables").size()} variables"))
@@ -180,7 +221,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
                 val c = collection.asJsonObject
                 content.add(JBLabel("${c["name"].asString}: " + c.getAsJsonArray("modes").joinToString { it.asJsonObject["name"].asString }))
             }
-            try { loadConfig() } catch (e: Exception) { status.text = "Invalid XCSS config: ${e.message}. Open it in the editor, fix it, then reload."; content.revalidate(); content.repaint(); return }
+            try { loadConfig() } catch (e: Exception) { reportError(e); content.revalidate(); content.repaint(); return }
             content.add(JBLabel("Output directory")); content.add(output)
             table("Themes (one row per collection mapping)", themes)
             table("Screens (one row per collection mapping)", screens)
@@ -214,7 +255,11 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         content.add(JBScrollPane(table).apply { preferredSize = java.awt.Dimension(350, 110) })
         content.add(JPanel().apply {
             add(button("Add row") { model.addRow(Array(model.columnCount) { "" }) })
-            add(button("Remove row") { if (table.selectedRow >= 0) model.removeRow(table.selectedRow) })
+            add(button("Remove row") {
+                val row = table.selectedRow
+                table.cellEditor?.cancelCellEditing()
+                if (row >= 0) model.removeRow(table.convertRowIndexToModel(row))
+            })
         })
     }
     private fun configPath() = root.resolve("xcss.config.json")
@@ -279,7 +324,10 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     }
     private fun save() {
         val cfg = configuration()
-        val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())
+        // Synchronous VFS refresh may update the IDE model even when called on EDT.
+        val virtualFile = WriteAction.compute<com.intellij.openapi.vfs.VirtualFile?, RuntimeException> {
+            LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())
+        }
         val documents = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance()
         require(virtualFile == null || documents.getCachedDocument(virtualFile)?.let { !documents.isDocumentUnsaved(it) } != false) { "Save configuration edits in the editor, then reload configuration." }
         val current = if (Files.exists(configPath())) Files.readString(configPath()) else null
@@ -287,14 +335,14 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         document.add("cross-figma", cfg)
         val text = GsonBuilder().setPrettyPrinting().create().toJson(document) + "\n"
         Files.writeString(configPath(), text); original = text
-        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())
+        WriteAction.run<RuntimeException> { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath()) }
     }
     private fun generatedFilesExist(): Boolean {
         val directory = root.resolve(output.text)
         return Files.isDirectory(directory) && Files.list(directory).use { files -> files.anyMatch { it.fileName.toString().endsWith(".xcss") } }
     }
     private fun runGeneration() {
-        com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments()
+        WriteAction.run<RuntimeException> { com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments() }
         val updating = generatedFilesExist() || root.toString() in state.generated
         require(!updating || Files.isRegularFile(root.resolve(output.text).resolve(".cross-figma.json"))) { "Update needs a baseline from CLI 0.14.1. Import the previous snapshot with CLI 0.14.1 first, then retry." }
         val binary = pluginRoot().resolve("server/" + if (com.intellij.openapi.util.SystemInfo.isWindows) "xcss.exe" else "xcss")
@@ -319,8 +367,10 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             ApplicationManager.getApplication().invokeLater {
                 if (!disposed) {
                     setEnabled(content, true)
-                    result.onSuccess { diagnostics.text = it; if (root.toString() !in state.generated) state.generated.add(root.toString()); render(); status.text = if (updating) "XCSS updated successfully" else "XCSS generated successfully" }
-                        .onFailure { generate.isEnabled = true; diagnostics.text = it.message; status.text = "Generation failed. See diagnostics below." }
+                    attempt {
+                        result.onSuccess { diagnostics.text = it; if (root.toString() !in state.generated) state.generated.add(root.toString()); render(); status.text = if (updating) "XCSS updated successfully" else "XCSS generated successfully" }
+                            .onFailure { generate.isEnabled = true; status.text = " "; reportError(it) }
+                    }
                     LocalFileSystem.getInstance().refresh(true)
                 }
             }
