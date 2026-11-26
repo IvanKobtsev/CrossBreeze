@@ -3,6 +3,7 @@ import java.io.File
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.tasks.BuildPluginVariantsTask
 import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.security.MessageDigest
 import java.util.zip.ZipFile
@@ -18,12 +19,19 @@ dependencies {
     intellijPlatform {
         webstorm("2026.3")
         bundledPlugin("JavaScript")
-        pluginVerifier()
+        pluginVerifier("1.411")
         testFramework(TestFrameworkType.Platform)
     }
     testImplementation(kotlin("test"))
 }
 kotlin { jvmToolchain(25); compilerOptions { jvmTarget = JvmTarget.JVM_25 } }
+
+// Resolve the declared CLI directly. The plugin's default resolver catches dependency
+// resolution failures and replaces them with a misleading "executable not found" error.
+val pluginVerifierCli = configurations.named("intellijPluginVerifier")
+tasks.withType<VerifyPluginTask>().configureEach {
+    pluginVerifierExecutable.set(layout.file(pluginVerifierCli.map { it.singleFile }))
+}
 
 val nativeTargetsFile = layout.projectDirectory.file("scripts/native-targets.json")
 @Suppress("UNCHECKED_CAST")
