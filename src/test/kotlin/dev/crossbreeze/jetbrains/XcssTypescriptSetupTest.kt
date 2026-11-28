@@ -9,6 +9,24 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class XcssTypescriptSetupTest : BasePlatformTestCase() {
+    private var previouslyEnabled = true
+
+    override fun setUp() {
+        super.setUp()
+        // Light fixtures reuse the project, including settings changed by other tests.
+        val settings = project.getService(CrossBreezeSettings::class.java)
+        previouslyEnabled = settings.state.enabled
+        settings.state.enabled = true
+    }
+
+    override fun tearDown() {
+        try {
+            project.getService(CrossBreezeSettings::class.java).state.enabled = previouslyEnabled
+        } finally {
+            super.tearDown()
+        }
+    }
+
     private fun setup(config: String = """{"include":["src"]}""") = myFixture.addFileToProject("tsconfig.json", config).also {
         myFixture.addFileToProject("node_modules/@cross-css/vite/client.d.ts", "declare module '*.xcss' {}")
         myFixture.addFileToProject("src/Button.tsx", "import { styles } from './Button.xcss';")
@@ -72,6 +90,16 @@ class XcssTypescriptSetupTest : BasePlatformTestCase() {
         myFixture.addFileToProject("tsconfig.json", """{"include":["src"]}""")
         val file = myFixture.addFileToProject("src/Button.xcss", "").virtualFile
         assertNull(XcssTypescriptSetup.plan(project, file))
+    }
+
+    fun testDisabledPluginDoesNotOfferSetup() {
+        setup()
+        val file = myFixture.addFileToProject("src/Button.xcss", "").virtualFile
+        val settings = project.getService(CrossBreezeSettings::class.java)
+        settings.state.enabled = false
+        assertNull(XcssTypescriptSetup.plan(project, file))
+        settings.state.enabled = true
+        assertNotNull(XcssTypescriptSetup.plan(project, file))
     }
 
     fun testClientReferencesAndImportFormsAreRecognized() {
