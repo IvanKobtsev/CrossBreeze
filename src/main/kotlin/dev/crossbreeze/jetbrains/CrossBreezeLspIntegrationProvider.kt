@@ -15,6 +15,7 @@ import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspIntegrationProvider
 import com.intellij.platform.lsp.api.LspServerListener
@@ -23,11 +24,11 @@ import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
 import com.intellij.platform.lsp.api.customization.LspDocumentColorDisabled
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
+import com.intellij.platform.lsp.api.lsWidget.LspClientWidgetItem
 import com.intellij.application.options.CodeStyle
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import org.eclipse.lsp4j.ConfigurationItem
-import org.eclipse.lsp4j.InitializeResult
 import org.eclipse.lsp4j.WorkspaceFolder
 import java.nio.file.Files
 import java.nio.file.Path
@@ -43,6 +44,8 @@ class CrossBreezeLspIntegrationProvider : LspIntegrationProvider, PluginAware {
         if (file.extension != "xcss" && (file.extension !in typescriptExtensions || !isProjectSource(project, file))) return
         clientStarter.ensureClientStarted(descriptorFor(project))
     }
+    override fun createWidgetItem(lspClient: LspClient, currentFile: VirtualFile?): LspClientWidgetItem =
+        LspClientWidgetItem(lspClient, currentFile, XcssIcons.File)
     companion object { private val KEY = Key.create<CrossBreezeDescriptor>("CrossBreeze.descriptor") }
 }
 private val typescriptExtensions = setOf("ts", "tsx", "mts", "cts")
@@ -67,13 +70,11 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
     override fun createCommandLine(): GeneralCommandLine {
         val server = nativeServer(root)
         if (!Files.isRegularFile(server)) throw unavailable("The bundled language server is missing. Reinstall CrossBreeze.")
-        project.service<CrossBreezeRuntime>().status = "Starting"
         return GeneralCommandLine(server.toString())
             .withWorkDirectory(project.basePath ?: root.toString())
             .withCharset(Charsets.UTF_8)
     }
     private fun unavailable(message: String): ExecutionException {
-        project.service<CrossBreezeRuntime>().status = "Unavailable"
         NotificationGroupManager.getInstance().getNotificationGroup("CrossBreeze")
             .createNotification("CrossBreeze could not start", message, NotificationType.WARNING).notify(project)
         return ExecutionException(message)
@@ -143,10 +144,8 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
         }
     }
     override val lspServerListener = object : LspServerListener {
-        override fun serverInitialized(params: InitializeResult) { project.service<CrossBreezeRuntime>().status = "Ready" }
         override fun serverStopped(shutdownNormally: Boolean) {
             val runtime = project.service<CrossBreezeRuntime>()
-            runtime.status = "Stopped"
             if (!shutdownNormally && runtime.retry()) ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed) LspClientManager.getInstance(project).startClientsIfNeeded(CrossBreezeLspIntegrationProvider::class.java)
             }
@@ -154,14 +153,7 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
     }
 }
 @Service(Service.Level.PROJECT)
-class CrossBreezeRuntime(private val project: Project) {
-    @Volatile var status: String = "Idle"
-        set(value) {
-            field = value
-            ApplicationManager.getApplication().invokeLater {
-                if (!project.isDisposed) com.intellij.openapi.wm.WindowManager.getInstance().getStatusBar(project)?.updateWidget("CrossBreeze")
-            }
-        }
+class CrossBreezeRuntime {
     private val failures = ArrayDeque<Long>()
     @Synchronized fun retry(): Boolean {
         val now = System.currentTimeMillis()
@@ -169,5 +161,5 @@ class CrossBreezeRuntime(private val project: Project) {
         failures.addLast(now)
         return failures.size <= 3
     }
-    @Synchronized fun reset() { failures.clear(); status = "Starting" }
+    @Synchronized fun reset() { failures.clear() }
 }

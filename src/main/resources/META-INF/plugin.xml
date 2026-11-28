@@ -33,7 +33,6 @@
     <usageSearcher implementation="dev.crossbreeze.jetbrains.XcssNavigationUsageSearcher"/>
     <projectConfigurable id="dev.crossbreeze.settings" displayName="CrossBreeze" instance="dev.crossbreeze.jetbrains.CrossBreezeConfigurable"/>
     <notificationGroup id="CrossBreeze" displayType="BALLOON"/>
-    <statusBarWidgetFactory id="CrossBreeze" implementation="dev.crossbreeze.jetbrains.CrossBreezeStatusWidgetFactory"/>
   </extensions>
   <actions>
     <action id="CrossBreeze.NewXcssFile" class="dev.crossbreeze.jetbrains.NewXcssFileAction" text="XCSS File" description="Create a new XCSS module">
