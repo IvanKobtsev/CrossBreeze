@@ -35,6 +35,9 @@ fn diagnostics(
     css_values: bool,
 ) -> Vec<Value> {
     let mut result: Vec<_> = snapshot.plain_diagnostics(file).iter().map(|d| json!({"range":range(&d.location.range),"code":d.diagnostic.code,"source":"XCSS","severity":match d.diagnostic.severity { xcss_source::Severity::Error=>1,xcss_source::Severity::Warning=>2,xcss_source::Severity::Information=>3 },"message":format!("{} {} — {}",d.diagnostic.code,d.label,d.diagnostic.message)})).collect();
+    result.extend(snapshot.warnings(file).iter().map(|warning| {
+        json!({"range":range(&warning.range),"code":warning.code,"source":"XCSS","severity":2,"message":format!("{} {}", warning.code, warning.message)})
+    }));
     result.extend(crossbreeze::css::validate(
         &snapshot.css_declarations(file),
         css_properties,

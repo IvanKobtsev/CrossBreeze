@@ -29,6 +29,7 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
         settings.state.enabled = false
         val validStyle = "@vars { @provided --button-width: length; }\n.valid {}"
         val stylesheet = myFixture.tempDirFixture.createFile("theme.xcss", "$validStyle\nbogus;")
+        val warningStylesheet = myFixture.tempDirFixture.createFile("warning.xcss", "@msesdia screen { .a { color: red; } }")
         myFixture.tempDirFixture.createFile("xcss-env.d.ts", """
             declare module '*.xcss' {
                 export const styles: Record<string, string>;
@@ -54,8 +55,9 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
             section = "crossbreeze.typescriptProject"
         }))
         try {
-            for ((file, code, token, fixed) in listOf(
+            for ((file, code, token, fixed, severity) in listOf(
                 Example(stylesheet, "XC-105", "bogus", validStyle),
+                Example(warningStylesheet, "XC-505", "@msesdia", "@media screen { .a { color: red; } }", HighlightSeverity.WARNING),
                 Example(script, "XC-001", "missing", "import { styles, cssVars } from './theme.xcss'; styles.valid; cssVars.buttonWidth;"),
             )) {
                 // Prepare the fixture before the real editor publishes its document version.
@@ -65,7 +67,7 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
                 fun highlight() = myFixture.doHighlighting().firstOrNull { it.description.orEmpty().contains(code) }
                 PlatformTestUtil.waitWithEventsDispatching("No editor diagnostics for $code", { received.containsKey(file) }, 20)
                 val diagnostic = requireNotNull(highlight()) { "No inline highlight for $code" }
-                assertEquals(HighlightSeverity.ERROR, diagnostic.severity)
+                assertEquals(severity, diagnostic.severity)
                 assertEquals(token, document.text.substring(diagnostic.startOffset, diagnostic.endOffset))
                 assertTrue(diagnostic.toolTip.orEmpty().contains(code))
 
@@ -111,5 +113,6 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
         val code: String,
         val token: String,
         val fixed: String,
+        val severity: HighlightSeverity = HighlightSeverity.ERROR,
     )
 }

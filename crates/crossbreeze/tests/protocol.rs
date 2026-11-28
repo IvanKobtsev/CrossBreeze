@@ -82,6 +82,62 @@ impl Drop for HoverClient {
 }
 
 #[test]
+fn diagnostics_publish_warnings_alongside_errors_and_clear_them_after_edits() {
+    // Engine warnings remain enabled even when optional CSS validation is disabled.
+    let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[],
+        "initializationOptions":{"checkCssProperties":false,"checkCssValues":false}}));
+    let uri = "untitled:warnings.xcss";
+    client.open(uri, "/* 😀 */ @msesdia screen;\n.empty {}\nbogus;");
+    let receive = |client: &mut HoverClient, version| -> Value {
+        loop {
+            let message: Value =
+                serde_json::from_slice(&read_message(&mut client.output).unwrap().unwrap())
+                    .unwrap();
+            if message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+                && message["params"]["version"] == version
+            {
+                return message["params"]["diagnostics"].clone();
+            }
+        }
+    };
+    let published = receive(&mut client, 1);
+    let diagnostics = published.as_array().unwrap();
+    let unknown = diagnostics.iter().find(|d| d["code"] == "XC-505").unwrap();
+    assert_eq!(unknown["severity"], 2);
+    assert_eq!(unknown["source"], "XCSS");
+    assert_eq!(unknown["message"], "XC-505 Unknown at-rule '@msesdia'.");
+    assert_eq!(
+        unknown["range"],
+        json!({"start":{"line":0,"character":9},"end":{"line":0,"character":17}})
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d["code"] == "XC-503" && d["severity"] == 2)
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d["code"] == "XC-105" && d["severity"] == 1)
+    );
+
+    for (version, text) in [
+        (
+            2,
+            "// @xcss-ignore xc-505\n@msesdia screen;\n// @xcss-ignore xc-503\n.empty {}",
+        ),
+        (3, "@media screen { .a { color: red; } }"),
+    ] {
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}),
+        );
+        assert_eq!(receive(&mut client, version), json!([]));
+    }
+}
+
+#[test]
 fn completion_returns_complete_lists_with_function_kinds_and_name_edits() {
     let uri = "untitled:completion.xcss";
     let text = "@function size(): length => 1px; .a { width: @:si; }";
