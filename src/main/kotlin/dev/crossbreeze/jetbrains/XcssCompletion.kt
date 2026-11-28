@@ -5,7 +5,6 @@ import com.intellij.codeInsight.lookup.LookupElement
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.codeInsight.lookup.LookupElementWeigher
 import com.intellij.openapi.progress.ProcessCanceledException
-import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.patterns.PlatformPatterns.psiElement
 import com.intellij.platform.lsp.api.LspClientManager
@@ -152,9 +151,13 @@ class XcssCompletionContributor : CompletionContributor() {
     override fun handleAutoCompletionPossibility(context: AutoCompletionContext): AutoCompletionDecision = AutoCompletionDecision.SHOW_LOOKUP
 }
 
-@Service(Service.Level.PROJECT)
-internal open class XcssCallableCompletionSource {
-    open fun names(parameters: CompletionParameters): List<String> {
+internal fun interface XcssCallableCompletionSource {
+    fun names(parameters: CompletionParameters): List<String>
+}
+
+/** Registered by interface so tests can substitute transport without opening the implementation. */
+internal class XcssLspCallableCompletionSource : XcssCallableCompletionSource {
+    override fun names(parameters: CompletionParameters): List<String> {
         val file = parameters.originalFile.virtualFile ?: return emptyList()
         val client = LspClientManager.getInstance(parameters.originalFile.project).getClients(CrossBreezeLspIntegrationProvider::class.java)
             .firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) } ?: return emptyList()

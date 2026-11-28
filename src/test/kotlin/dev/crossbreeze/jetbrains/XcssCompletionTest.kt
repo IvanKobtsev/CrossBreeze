@@ -11,7 +11,7 @@ class XcssCompletionTest : BasePlatformTestCase() {
         super.setUp()
         // Keep the native server stopped; exercise the actual contributor with a fake transport.
         project.getService(CrossBreezeSettings::class.java).state.enabled = false
-        project.replaceService(XcssCallableCompletionSource::class.java, object : XcssCallableCompletionSource() {
+        project.replaceService(XcssCallableCompletionSource::class.java, object : XcssCallableCompletionSource {
             override fun names(parameters: CompletionParameters): List<String> {
                 requests++
                 return listOf("equalGridColumns", "grid", "gridColumns", "theme.equalGridColumns", "other.equalGridColumns", "paint")
