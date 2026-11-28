@@ -71,6 +71,21 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
                 assertEquals(token, document.text.substring(diagnostic.startOffset, diagnostic.endOffset))
                 assertTrue(diagnostic.toolTip.orEmpty().contains(code))
 
+                if (file.extension == "xcss") {
+                    myFixture.editor.caretModel.moveToOffset(diagnostic.startOffset)
+                    val action = myFixture.availableIntentions.single { it.text == "Suppress $code for this line" }
+                    assertTrue(action.isAvailable(project, myFixture.editor, myFixture.file))
+                    val beforeSuppression = received.getValue(file)
+                    WriteCommandAction.runWriteCommandAction(project) { action.invoke(project, myFixture.editor, myFixture.file) }
+                    assertTrue(document.text.contains("// @xcss-ignore $code\n"))
+                    PlatformTestUtil.waitWithEventsDispatching("No diagnostics after suppressing $code", {
+                        received.getOrDefault(file, 0) > beforeSuppression
+                    }, 20)
+                    assertNull("Suppressed $code is still highlighted", highlight())
+                    // File-only navigation below restores this editor's saved caret.
+                    myFixture.editor.caretModel.moveToOffset(0)
+                }
+
                 val before = received.getValue(file)
                 WriteCommandAction.runWriteCommandAction(project) { document.setText(fixed) }
                 PlatformTestUtil.waitWithEventsDispatching("No updated diagnostics after fixing $code", {
