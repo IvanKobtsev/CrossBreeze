@@ -34,6 +34,9 @@
     <statusBarWidgetFactory id="CrossBreeze" implementation="dev.crossbreeze.jetbrains.CrossBreezeStatusWidgetFactory"/>
   </extensions>
   <actions>
+    <action id="CrossBreeze.NewXcssFile" class="dev.crossbreeze.jetbrains.NewXcssFileAction" text="XCSS File" description="Create a new XCSS module">
+      <add-to-group group-id="NewGroup" anchor="last"/>
+    </action>
     <action id="CrossBreeze.Restart" class="dev.crossbreeze.jetbrains.CrossBreezeRestartAction" text="Restart CrossBreeze Language Server">
       <add-to-group group-id="ToolsMenu" anchor="last"/>
     </action>
