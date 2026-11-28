@@ -7,6 +7,7 @@ import com.intellij.psi.tree.IElementType
 object XcssTokens {
     val SYMBOL = IElementType("SYMBOL", XcssLanguage)
     val COMMENT = IElementType("COMMENT", XcssLanguage)
+    val LINE_COMMENT = IElementType("LINE_COMMENT", XcssLanguage)
     val STRING = IElementType("STRING", XcssLanguage)
     val NUMBER = IElementType("NUMBER", XcssLanguage)
     val KEYWORD = IElementType("KEYWORD", XcssLanguage)
@@ -73,6 +74,11 @@ class XcssLexer : LexerBase() {
                 else if (c == '\n' || c == '\r') { state = 0; break }
             }
             type = XcssTokens.STRING; return
+        }
+        if (peek() == '/' && peek(1) == '/') {
+            cursor += 2
+            while (cursor < end && peek() != '\n' && peek() != '\r') cursor++
+            type = XcssTokens.LINE_COMMENT; return
         }
         val first = peek()
         if (first.isWhitespace()) { while (cursor < end && peek().isWhitespace()) cursor++; type = TokenType.WHITE_SPACE; return }

@@ -56,6 +56,7 @@ class XcssSyntaxHighlighter : SyntaxHighlighterBase() {
     override fun getHighlightingLexer() = XcssLexer()
     override fun getTokenHighlights(type: IElementType): Array<TextAttributesKey> = pack(when (type) {
         XcssTokens.COMMENT -> Colors.BLOCK_COMMENT
+        XcssTokens.LINE_COMMENT -> Colors.LINE_COMMENT
         XcssTokens.STRING -> Colors.STRING
         XcssTokens.NUMBER -> Colors.NUMBER
         XcssTokens.KEYWORD -> Colors.KEYWORD
@@ -75,6 +76,7 @@ class XcssColorSettingsPage : ColorSettingsPage {
     override fun getHighlighter() = XcssSyntaxHighlighter()
     override fun getDemoText() = """
         /* XCSS lexical and semantic colors */
+        // Single-line comment
         @vars { local <variable>--accent</variable>: <type>color</type> = red; }
         @injection <function>paint</function>(<parameter>${'$'}tone</parameter>: <type>color</type> = red) {
           <property>color</property>: <parameter>${'$'}tone</parameter>;

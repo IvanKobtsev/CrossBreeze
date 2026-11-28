@@ -35,6 +35,58 @@ class XcssHighlightingTest : BasePlatformTestCase() {
         assertTrue(XcssSyntaxHighlighter().getTokenHighlights(XcssTokens.PARAMETER).isNotEmpty())
         assertTrue(XcssSyntaxHighlighter().getTokenHighlights(XcssTokens.COMMENT).isNotEmpty())
     }
+    fun testLineCommentsEndAtNewlineOrEof() {
+        for (newline in listOf("\n", "\r\n", "\r")) {
+            val text = "// top-level { /* \" 😀" + newline +
+                ".button { color: red; // trailing comment" + newline +
+                "width: 1px; } // end of file"
+            val lexer = XcssLexer()
+            lexer.start(text)
+            val comments = mutableListOf<String>()
+            val properties = mutableListOf<String>()
+            while (lexer.tokenType != null) {
+                val restarted = XcssLexer()
+                restarted.start(text, lexer.tokenStart, text.length, lexer.state)
+                assertEquals(lexer.tokenType, restarted.tokenType)
+                assertEquals(lexer.tokenEnd, restarted.tokenEnd)
+                val value = text.substring(lexer.tokenStart, lexer.tokenEnd)
+                if (lexer.tokenType == XcssTokens.LINE_COMMENT) comments.add(value)
+                if (lexer.tokenType == XcssTokens.PROPERTY) properties.add(value)
+                assertTrue(lexer.tokenEnd > lexer.tokenStart)
+                lexer.advance()
+            }
+            assertEquals(listOf("// top-level { /* \" 😀", "// trailing comment", "// end of file"), comments)
+            assertEquals(listOf("color", "width"), properties)
+        }
+    }
+    fun testCommentMarkersInsideStringsAndBlockComments() {
+        val text = "\"https://example.com\" '// text' /* // block */ //"
+        val lexer = XcssLexer()
+        lexer.start(text)
+        val tokens = mutableListOf<Pair<com.intellij.psi.tree.IElementType, String>>()
+        while (lexer.tokenType != null) {
+            if (lexer.tokenType != com.intellij.psi.TokenType.WHITE_SPACE) {
+                tokens.add(lexer.tokenType!! to text.substring(lexer.tokenStart, lexer.tokenEnd))
+            }
+            lexer.advance()
+        }
+        assertEquals(listOf(
+            XcssTokens.STRING to "\"https://example.com\"",
+            XcssTokens.STRING to "'// text'",
+            XcssTokens.COMMENT to "/* // block */",
+            XcssTokens.LINE_COMMENT to "//",
+        ), tokens)
+    }
+    fun testLineCommentHighlightingAndPsi() {
+        val highlighter = XcssSyntaxHighlighter()
+        assertEquals(listOf(com.intellij.openapi.editor.DefaultLanguageHighlighterColors.LINE_COMMENT),
+            highlighter.getTokenHighlights(XcssTokens.LINE_COMMENT).toList())
+        assertEquals(listOf(com.intellij.openapi.editor.DefaultLanguageHighlighterColors.BLOCK_COMMENT),
+            highlighter.getTokenHighlights(XcssTokens.COMMENT).toList())
+        val file = myFixture.configureByText("comments.xcss", "// comment\n.button { color: red; }")
+        assertTrue(file.findElementAt(3) is com.intellij.psi.PsiComment)
+        assertEquals("// comment", file.findElementAt(3)?.text)
+    }
     fun testNativeColorPickerSupportIsEnabled() {
         assertTrue(com.intellij.openapi.editor.ElementColorProvider.EP_NAME.extensionList.any { it is XcssColorProvider })
         val descriptor = CrossBreezeDescriptor(project, java.nio.file.Path.of("."))

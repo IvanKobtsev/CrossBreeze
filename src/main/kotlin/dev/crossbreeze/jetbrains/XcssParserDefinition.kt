@@ -27,7 +27,7 @@ class XcssParserDefinition : ParserDefinition {
         builder.treeBuilt
     }
     override fun getFileNodeType() = FILE
-    override fun getCommentTokens() = TokenSet.create(XcssTokens.COMMENT)
+    override fun getCommentTokens() = TokenSet.create(XcssTokens.COMMENT, XcssTokens.LINE_COMMENT)
     override fun getStringLiteralElements() = TokenSet.create(XcssTokens.STRING)
     override fun createElement(node: ASTNode): PsiElement = if (node.elementType == XcssTokens.SYMBOL) XcssSymbolPsiElement(node) else ASTWrapperPsiElement(node)
     override fun createFile(viewProvider: FileViewProvider): PsiFile = object : PsiFileBase(viewProvider, XcssLanguage) {

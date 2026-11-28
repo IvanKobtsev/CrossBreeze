@@ -81,7 +81,8 @@ class XcssEnterHandler : EnterHandlerDelegate {
         var previous: IElementType? = null
         while (lexer.tokenType != null && lexer.tokenStart < offset) {
             // Leave strings and comments to the IDE's normal Enter handling.
-            if (lexer.tokenEnd > offset && (lexer.tokenType == XcssTokens.STRING || lexer.tokenType == XcssTokens.COMMENT))
+            if (lexer.tokenEnd > offset && (lexer.tokenType == XcssTokens.STRING ||
+                    lexer.tokenType == XcssTokens.COMMENT || lexer.tokenType == XcssTokens.LINE_COMMENT))
                 return EnterHandlerDelegate.Result.Continue
             if (lexer.tokenEnd > lineStart && lexer.tokenType != com.intellij.psi.TokenType.WHITE_SPACE) previous = lexer.tokenType
             lexer.advance()
