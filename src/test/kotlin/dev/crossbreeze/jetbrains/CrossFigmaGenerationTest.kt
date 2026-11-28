@@ -115,10 +115,10 @@ class CrossFigmaGenerationTest : BasePlatformTestCase() {
         click("Generate XCSS")
         assertEquals(1, errors.size)
         val notification = errors.single()
-        assertTrue(notification.content.contains("Configuration changed externally"))
+        assertTrue(notification.content.contains("changed elsewhere"))
         assertTrue(notification.content.contains("IllegalArgumentException"))
         assertTrue(notification.content.contains("CrossBreezeImportPanel.save"))
         assertEquals("Show full error", notification.actions.single().templatePresentation.text)
-        assertTrue(descendants(panel.component).filterIsInstance<JTextArea>().all { !it.text.contains("Configuration changed externally") })
+        assertTrue(descendants(panel.component).filterIsInstance<JTextArea>().all { !it.text.contains("changed elsewhere") })
     }
 }

@@ -106,11 +106,11 @@ internal object SnapshotReceiver {
 
 class CrossBreezeToolWindowFactory : ToolWindowFactory {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
-        val panel = CrossBreezeImportPanel(project) {
+        val panel = CrossBreezeToolWindowPanel(project, pluginRoot = {
             requireNotNull(javaClass.classLoader as? PluginAwareClassLoader) {
             "CrossBreeze plugin descriptor is unavailable"
             }.pluginDescriptor.pluginPath
-        }
+        })
         toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(panel.component, "", false).apply { setDisposer(panel) })
     }
 }
@@ -119,7 +119,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     constructor(project: Project, pluginRoot: Path) : this(project, { pluginRoot })
     val component = JPanel(BorderLayout())
     private val state = project.service<CrossBreezeImportState>().state
-    private var root = Path.of(state.target.ifBlank { project.basePath ?: "." }).toAbsolutePath().normalize()
+    private val root = Path.of(state.target.ifBlank { project.basePath ?: "." }).toAbsolutePath().normalize()
     private var snapshot: JsonObject? = null
     private var original: String? = null
     private var document = JsonObject()
@@ -164,28 +164,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         // Detached tables must not keep editors or listeners on the reused models.
         tables.forEach { it.cellEditor?.cancelCellEditing(); it.model = DefaultTableModel() }
         content.removeAll(); tables.clear()
-        content.add(button("Inspect language service") {
-            ApplicationManager.getApplication().executeOnPooledThread {
-                val report = try {
-                    val client = com.intellij.platform.lsp.api.LspClientManager.getInstance(project)
-                        .getClients(CrossBreezeLspIntegrationProvider::class.java).firstOrNull()
-                    client?.sendRequestSync(3000) { (it as CrossBreezeLanguageServer).status() }
-                        ?: "Language service is not running. Open an XCSS or TypeScript file."
-                } catch (error: ProcessCanceledException) { throw error }
-                catch (error: Exception) {
-                    ApplicationManager.getApplication().invokeLater { if (!disposed) reportError(error) }
-                    return@executeOnPooledThread
-                }
-                ApplicationManager.getApplication().invokeLater { if (!disposed) diagnostics.text = report }
-            }
-        })
         content.add(JBLabel("Target: $root"))
-        content.add(button("Choose project/package directory") {
-            if (!discard()) return@button
-            FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleFolderDescriptor(), project, null)?.let {
-                SnapshotReceiver.stop(this); root = it.toNioPath(); state.target = root.toString(); snapshot = null; render()
-            }
-        })
         content.add(button("Import tokens with CrossFigma directly") {
             if (!discard()) return@button
             SnapshotReceiver.start(this) { bytes ->
@@ -207,13 +186,6 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             }
         })
         snapshot = snapshot ?: state.snapshots[root.toString()]?.let { runCatching { parseSnapshot(it.toByteArray()) }.getOrNull() }
-        content.add(button("Open XCSS config in editor") {
-            val file = WriteAction.compute<com.intellij.openapi.vfs.VirtualFile?, RuntimeException> {
-                LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())
-            }
-            file?.let { com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(it, true) }
-        })
-        content.add(button("Reload configuration") { if (discard()) render() })
         snapshot?.let { doc ->
             content.add(JBLabel("${doc.getAsJsonArray("collections").size()} collections · ${doc.getAsJsonArray("variables").size()} variables"))
             content.add(JBLabel("Collections and modes:"))
@@ -264,8 +236,9 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     }
     private fun configPath() = root.resolve("xcss.config.json")
     private fun loadConfig() {
-        original = if (Files.exists(configPath())) Files.readString(configPath()) else null
-        document = original?.let { JsonParser.parseString(it).asJsonObject } ?: JsonObject()
+        val loaded = XcssConfigFiles.read(configPath())
+        original = loaded.text
+        document = loaded.json
         val cfg = document.getAsJsonObject("cross-figma") ?: JsonObject()
         output.text = cfg["output"]?.asString ?: "src/styles/generated"
         themes.rowCount = 0; screens.rowCount = 0; units.rowCount = 0
@@ -324,18 +297,9 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     }
     private fun save() {
         val cfg = configuration()
-        // Synchronous VFS refresh may update the IDE model even when called on EDT.
-        val virtualFile = WriteAction.compute<com.intellij.openapi.vfs.VirtualFile?, RuntimeException> {
-            LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath())
-        }
-        val documents = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance()
-        require(virtualFile == null || documents.getCachedDocument(virtualFile)?.let { !documents.isDocumentUnsaved(it) } != false) { "Save configuration edits in the editor, then reload configuration." }
-        val current = if (Files.exists(configPath())) Files.readString(configPath()) else null
-        require(current == original) { "Configuration changed externally. Reimport the snapshot to reload it." }
-        document.add("cross-figma", cfg)
-        val text = GsonBuilder().setPrettyPrinting().create().toJson(document) + "\n"
-        Files.writeString(configPath(), text); original = text
-        WriteAction.run<RuntimeException> { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(configPath()) }
+        val saved = XcssConfigFiles.write(project, XcssConfigFiles.Snapshot(configPath(), original, document), mapOf("cross-figma" to cfg))
+        original = saved.text
+        document = saved.json
     }
     private fun generatedFilesExist(): Boolean {
         val directory = root.resolve(output.text)

@@ -33,6 +33,16 @@ class CrossFigmaConfigurationTest : BasePlatformTestCase() {
             assertTrue(saved.getAsJsonObject("other")["keep"].asBoolean)
             assertEquals("new-tokens", saved.getAsJsonObject("cross-figma")["output"].asString)
             assertFalse(Files.exists(root.resolve("new-tokens")))
+            // The retained CrossFigma form must merge general settings saved from the first tab.
+            val generalBaseline = XcssConfigFiles.read(config)
+            XcssConfigFiles.write(project, generalBaseline, mapOf("suffixLength" to com.google.gson.JsonPrimitive(8)))
+            controls.filterIsInstance<JTextField>().single().text = "merged-tokens"
+            controls.filterIsInstance<JButton>().single { it.text == "Save config" }.doClick()
+            val merged = XcssConfigFiles.read(config).json
+            assertEquals(8, merged["suffixLength"].asInt)
+            assertEquals("merged-tokens", merged.getAsJsonObject("cross-figma")["output"].asString)
+            XcssConfigFiles.write(project, generalBaseline, mapOf("tsconfig" to com.google.gson.JsonPrimitive("app.json")))
+            assertEquals("merged-tokens", XcssConfigFiles.read(config).json.getAsJsonObject("cross-figma")["output"].asString)
             Files.writeString(config, """{"external":true}""")
             controls.filterIsInstance<JTextField>().single().text = "overwrite"
             controls.filterIsInstance<JButton>().single { it.text == "Save config" }.doClick()
