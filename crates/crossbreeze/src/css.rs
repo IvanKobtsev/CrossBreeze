@@ -631,6 +631,7 @@ mod tests {
         };
         let typed = CssDeclarations {
             revision: 1,
+            suppressions: vec![],
             declarations: vec![xcss_language_service::CssDeclaration {
                 property: "width".into(),
                 property_range: source_range.clone(),

@@ -103,8 +103,8 @@ resolved global symbols: functions in values, utilities and injections in
 statements. Names match case-insensitive subsequences, so `Grid` or `egc` can
 find `equalGridColumns`. The IDE filters an open lookup locally as you type;
 accepting a suggestion replaces only the name and preserves arguments and bodies.
-Callable candidate support requires the XCSS engine release containing the
-upstream completion changes; the dependency remains at 0.17.0 until that release.
+Callable candidate support uses the published XCSS 0.18.0 engine bundled with
+CrossBreeze.
 
 ### Inline XCSS diagnostics
 
@@ -228,7 +228,7 @@ then run:
 
 The native bundle manifest records the target, build profile, dependency notices,
 and SHA-256 hashes. Archive verification rejects debug bundles, missing files,
-and Node artifacts. CrossBreeze consumes XCSS 0.17.0 from crates.io, pinned in
+and Node artifacts. CrossBreeze consumes XCSS 0.18.0 from crates.io, pinned in
 Cargo.lock. The launchers, setup planner, and Gradle build use the Rust executable.
 
 ### Guided CrossFigma import
@@ -243,7 +243,7 @@ window, choose the output directory, and map collection modes to themes and
 screens. Each mapping row selects one collection; repeat the theme/screen name
 for additional collections. Screens also require a media query. Unit mappings
 support exact token names and prefixes. Save configuration, then choose
-**Generate XCSS** to run the bundled XCSS CLI 0.17.0 without Node.js.
+**Generate XCSS** to run the bundled XCSS CLI 0.18.0 without Node.js.
 
 Snapshots and successful-generation state are retained in local IDE workspace
 settings. Existing generations use **Update XCSS** to refresh tokens and migrate

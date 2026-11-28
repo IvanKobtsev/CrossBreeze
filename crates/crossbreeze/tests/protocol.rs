@@ -108,6 +108,33 @@ fn completion_returns_complete_lists_with_function_kinds_and_name_edits() {
 }
 
 #[test]
+fn completion_includes_unfiltered_statement_callables_and_value_functions() {
+    let definitions = "@util equalGridColumns() { display: grid; } @injection paint() { color: red; } @function size(): length => 1px;";
+    let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[]}));
+    for (suffix, expected) in [
+        (".a { @:Grid", vec!["equalGridColumns", "paint"]),
+        (".a { @:", vec!["equalGridColumns", "paint"]),
+        (".a { width: @:Other", vec!["size"]),
+    ] {
+        let text = format!("{definitions} {suffix}");
+        let uri = format!("untitled:completion-{}.xcss", text.len());
+        client.open(&uri, &text);
+        let result = client.request(
+            "textDocument/completion",
+            json!({"textDocument":{"uri":uri},"position":{"line":0,"character":text.len()}}),
+        );
+        assert_eq!(result["isIncomplete"], false);
+        let items = result["items"].as_array().unwrap();
+        assert_eq!(items.len(), expected.len(), "{result}");
+        for name in expected {
+            let item = items.iter().find(|item| item["label"] == name).unwrap();
+            assert_eq!(item["kind"], 3);
+            assert_eq!(item["textEdit"]["newText"], name);
+        }
+    }
+}
+
+#[test]
 fn hover_negotiates_markup_preserves_utf16_ranges_and_follows_unsaved_edits() {
     for (capabilities, kind) in [
         (

@@ -124,6 +124,18 @@ class CrossBreezeInstalledServerTest : BasePlatformTestCase() {
             assertEquals(XcssColors.FUNCTION, descriptor.lspCustomization.semanticTokensCustomizer.let {
                 (it as com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport).getTextAttributesKey("function", emptyList())
             })
+            val callableDefinitions = "@util equalGridColumns() { display: grid; } @injection paint() { color: red; } @function size(): length => 1px;"
+            for ((index, suffix) in listOf(".a { @:Grid", ".a { width: @:Other").withIndex()) {
+                val text = "$callableDefinitions $suffix"
+                send("""{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:completion$index.xcss","languageId":"xcss","version":1,"text":"$text"}}}""")
+                send("""{"jsonrpc":"2.0","id":${20 + index},"method":"textDocument/completion","params":{"textDocument":{"uri":"untitled:completion$index.xcss"},"position":{"line":0,"character":${text.length}}}}""")
+                val completion = response(20 + index).getAsJsonObject("result")
+                assertEquals(false, completion.get("isIncomplete").asBoolean)
+                val items = completion.getAsJsonArray("items").map { it.asJsonObject }
+                val expected = if (index == 0) setOf("equalGridColumns", "paint") else setOf("size")
+                assertEquals(expected, items.map { it.get("label").asString }.toSet())
+                assertTrue(items.all { it.get("kind").asInt == 3 })
+            }
             send("""{"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}""")
             response(3)
             send("""{"jsonrpc":"2.0","method":"exit"}""")

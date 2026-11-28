@@ -680,12 +680,7 @@ mod tests {
                 .replace('\\', "/"),
         );
         assert!(snapshot.typescript_project_warning().is_none());
-        assert!(
-            snapshot
-                .diagnostics(&id)
-                .iter()
-                .any(|d| d.diagnostic.code == "XC-008")
-        );
+        assert!(snapshot.diagnostics(&id).iter().any(|d| d.code == "XC-008"));
         let revision = snapshot.revision();
         assert_eq!(
             workspace.typescript_snapshot(&file).unwrap().0.revision(),
@@ -701,7 +696,7 @@ mod tests {
                 .0
                 .diagnostics(&id)
                 .iter()
-                .any(|d| d.diagnostic.code == "XC-008")
+                .any(|d| d.code == "XC-008")
         );
         workspace.overlays.remove(&file);
         assert!(
@@ -711,7 +706,7 @@ mod tests {
                 .0
                 .diagnostics(&id)
                 .iter()
-                .any(|d| d.diagnostic.code == "XC-008")
+                .any(|d| d.code == "XC-008")
         );
         // Deleted sources must be removed from the persistent project.
         fs::remove_file(&file).unwrap();
@@ -723,7 +718,7 @@ mod tests {
                 .0
                 .diagnostics(&id)
                 .iter()
-                .any(|d| d.diagnostic.code == "XC-008")
+                .any(|d| d.code == "XC-008")
         );
         fs::remove_dir_all(root).unwrap();
     }
