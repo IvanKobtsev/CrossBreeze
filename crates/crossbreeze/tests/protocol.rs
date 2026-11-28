@@ -5,6 +5,203 @@ use std::{
     process::{Command, Stdio},
 };
 
+/// A real stdio client that ignores asynchronous diagnostic notifications.
+struct HoverClient {
+    child: std::process::Child,
+    input: std::process::ChildStdin,
+    output: BufReader<std::process::ChildStdout>,
+    next_id: u64,
+}
+
+impl HoverClient {
+    fn new(params: Value) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_crossbreeze"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        let mut client = Self {
+            child,
+            input,
+            output,
+            next_id: 0,
+        };
+        assert_eq!(
+            client.request("initialize", params)["capabilities"]["hoverProvider"],
+            true
+        );
+        client
+    }
+
+    fn send(&mut self, message: Value) {
+        write_message(&mut self.input, &serde_json::to_vec(&message).unwrap()).unwrap();
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc":"2.0","method":method,"params":params}));
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+        loop {
+            let message: Value =
+                serde_json::from_slice(&read_message(&mut self.output).unwrap().unwrap()).unwrap();
+            if message["id"] == id {
+                assert!(message.get("error").is_none(), "{message}");
+                return message["result"].clone();
+            }
+        }
+    }
+
+    fn open(&mut self, uri: &str, text: &str) {
+        self.notify(
+            "textDocument/didOpen",
+            json!({"textDocument":{"uri":uri,"languageId":"xcss","version":1,"text":text}}),
+        );
+    }
+
+    fn hover(&mut self, uri: &str, text: &str, needle: &str) -> Value {
+        let offset = text.rfind(needle).unwrap();
+        let position = xcss_source::SourceFile::new(xcss_source::FileId(uri.into()), 1, text)
+            .byte_to_utf16(offset)
+            .unwrap();
+        self.request("textDocument/hover", json!({"textDocument":{"uri":uri},"position":{"line":position.line,"character":position.character}}))
+    }
+}
+
+impl Drop for HoverClient {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn completion_returns_complete_lists_with_function_kinds_and_name_edits() {
+    let uri = "untitled:completion.xcss";
+    let text = "@function size(): length => 1px; .a { width: @:si; }";
+    let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[]}));
+    client.open(uri, text);
+    let offset = text.rfind("si;").unwrap() + 2;
+    let result = client.request(
+        "textDocument/completion",
+        json!({"textDocument":{"uri":uri},"position":{"line":0,"character":offset}}),
+    );
+    assert_eq!(result["isIncomplete"], false);
+    let item = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "size")
+        .unwrap();
+    assert_eq!(item["kind"], 3);
+    assert_eq!(item["textEdit"]["newText"], "size");
+    assert_eq!(
+        item["textEdit"]["range"],
+        json!({"start":{"line":0,"character":offset-2},"end":{"line":0,"character":offset}})
+    );
+}
+
+#[test]
+fn hover_negotiates_markup_preserves_utf16_ranges_and_follows_unsaved_edits() {
+    for (capabilities, kind) in [
+        (
+            json!({"textDocument":{"hover":{"contentFormat":["markdown","plaintext"]}}}),
+            "markdown",
+        ),
+        (
+            json!({"textDocument":{"hover":{"contentFormat":["plaintext","markdown"]}}}),
+            "plaintext",
+        ),
+        (json!({}), "plaintext"),
+    ] {
+        let mut client = HoverClient::new(json!({"capabilities":capabilities}));
+        let uri = "untitled:hover.xcss";
+        let text = "/* 😀 */ @vars { --tone: color = red; } .a { color: --tone; }";
+        client.open(uri, text);
+        let hover = client.hover(uri, text, "--tone");
+        assert_eq!(hover["contents"]["kind"], kind);
+        let rendered = hover["contents"]["value"].as_str().unwrap();
+        assert!(rendered.contains("--tone: color"), "{rendered}");
+        assert!(rendered.contains("red"), "{rendered}");
+        assert!(rendered.starts_with(if kind == "markdown" {
+            "```XCSS"
+        } else {
+            "--tone: color"
+        }));
+        assert!(rendered.ends_with(if kind == "markdown" {
+            "<p><icon src=\"dev.crossbreeze.jetbrains.XcssIcons.File\"/> &nbsp;untitled:hover.xcss</p>"
+        } else {
+            "untitled:hover.xcss"
+        }));
+        let start = text[..text.rfind("--tone").unwrap()].encode_utf16().count();
+        assert_eq!(
+            hover["range"],
+            json!({"start":{"line":0,"character":start},"end":{"line":0,"character":start+6}})
+        );
+
+        let changed = text.replace("red", "blue");
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":changed}]}),
+        );
+        let hover = client.hover(uri, &changed, "--tone");
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("blue")
+        );
+        assert!(client.hover(uri, &changed, "color:").is_null());
+    }
+}
+
+#[test]
+fn hover_resolves_imported_signatures_at_the_qualified_occurrence() {
+    let root = std::env::temp_dir().join(format!("crossbreeze-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let styles = root.join("styles");
+    std::fs::create_dir_all(&styles).unwrap();
+    let recipes = styles.join("recipes.xcss");
+    let main = root.join("main.xcss");
+    std::fs::write(
+        &recipes,
+        "@injection paint($tone: color = red) { color: $tone; @content; }",
+    )
+    .unwrap();
+    let text = "@import theme from \"./styles/recipes.xcss\";\n.a { @:theme.paint(blue) {} }";
+    std::fs::write(&main, text).unwrap();
+    let uri = crossbreeze::workspace::uri(&main);
+    let mut client = HoverClient::new(
+        json!({"capabilities":{"textDocument":{"hover":{"contentFormat":["markdown"]}}},"workspaceFolders":[{"uri":crossbreeze::workspace::uri(&root),"name":"hover"}]}),
+    );
+    client.open(&uri, text);
+    let namespace = client.hover(&uri, text, "theme.paint");
+    assert_eq!(
+        namespace["contents"]["value"],
+        "```XCSS\ntheme\n```\n\n---\n\n<p><icon src=\"dev.crossbreeze.jetbrains.XcssIcons.File\"/> &nbsp;main.xcss</p>"
+    );
+    let hover = client.hover(&uri, text, "paint");
+    assert_eq!(
+        hover["contents"]["value"],
+        "```XCSS\n@injection paint($tone: color = red) { @content }\n```\n\n---\n\n<p><icon src=\"dev.crossbreeze.jetbrains.XcssIcons.File\"/> &nbsp;styles/recipes.xcss</p>"
+    );
+    assert_eq!(
+        hover["range"],
+        json!({"start":{"line":1,"character":7},"end":{"line":1,"character":18}})
+    );
+    drop(client);
+    std::fs::remove_file(main).unwrap();
+    std::fs::remove_file(recipes).unwrap();
+    std::fs::remove_dir(styles).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
 #[test]
 fn formatting_configuration_rejects_cancelled_and_stale_requests() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_crossbreeze"))

@@ -8,6 +8,7 @@ pub mod assets;
 pub mod css;
 pub mod documents;
 pub mod formatting;
+pub mod hover;
 pub mod setup;
 pub mod transport;
 pub mod typescript;

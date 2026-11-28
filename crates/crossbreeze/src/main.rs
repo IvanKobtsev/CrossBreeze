@@ -291,6 +291,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut css_properties = true;
     let mut css_values = true;
     let mut configuration = false;
+    let mut hover_format = crossbreeze::hover::HoverFormat::PlainText;
     let mut next_configuration = 0u64;
     let mut project_pending = std::collections::HashMap::<String, String>::new();
     let mut pending = std::collections::HashMap::<String, (Value, Option<i64>)>::new();
@@ -499,6 +500,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             match method {
                 "initialize" => {
+                    hover_format =
+                        crossbreeze::hover::HoverFormat::from_capabilities(&params["capabilities"]);
                     configuration = params["capabilities"]["workspace"]["configuration"]
                         .as_bool()
                         .unwrap_or(false);
@@ -619,7 +622,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     _watcher = Some(native_watcher);
                     Ok(
-                        json!({"capabilities":{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"colorProvider":true,"completionProvider":{"triggerCharacters":[".","\"","'","<"]},"documentFormattingProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":xcss_language_service::TOKEN_TYPES,"tokenModifiers":["declaration"]},"full":true}},"serverInfo":{"name":"CrossBreeze","version":env!("CARGO_PKG_VERSION")}}),
+                        json!({"capabilities":{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"colorProvider":true,"completionProvider":{"triggerCharacters":[".","\"","'","<","@",":"]},"documentFormattingProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":xcss_language_service::TOKEN_TYPES,"tokenModifiers":["declaration"]},"full":true}},"serverInfo":{"name":"CrossBreeze","version":env!("CARGO_PKG_VERSION")}}),
                     )
                 }
                 "crossbreeze/status" => Ok(json!(format!(
@@ -842,8 +845,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             Ok(json!(crossbreeze::css::presentation(&doc.text[start..end], color, range_value.clone())))
                         }
                         "textDocument/documentColor" => Ok(json!(crossbreeze::css::colors(&snapshot.css_values(&file)))), 
-                        "textDocument/hover" => Ok(snapshot.hover(&file,pos).map_or(Value::Null, |h| json!({"contents":{"kind":"plaintext","value":h.text},"range":range(&h.range)}))),
-                        "textDocument/completion" => Ok(json!(snapshot.completion(&file,pos).iter().map(|c| json!({"label":c.label,"kind":if c.kind=="class" {7}else if c.kind=="variantGroup" {13}else{20},"textEdit":{"range":range(&c.range),"newText":c.new_text}})).collect::<Vec<_>>())),
+                        "textDocument/hover" => Ok(snapshot.hover(&file,pos).map_or(Value::Null, |mut h| {
+                            if let Some(root) = &anchor {
+                                h.declaration.file = FileId(workspace::uri(&root.join(&h.declaration.file.0)));
+                            }
+                            json!({"contents":crossbreeze::hover::render(&h, hover_format, &workspace.roots),"range":range(&h.range)})
+                        })),
+                        "textDocument/completion" => Ok(json!({"isIncomplete":false,"items":snapshot.completion(&file,pos).iter().map(|c| json!({"label":c.label,"kind":match c.kind { "class"=>7,"variantGroup"=>13,"function"|"util"|"injection"=>3,_=>20 },"textEdit":{"range":range(&c.range),"newText":c.new_text}})).collect::<Vec<_>>()})),
                         "textDocument/semanticTokens/full" => Ok(semantic(&snapshot, &file, if typescript { documents.get(uri) } else { None })),
                         "textDocument/formatting" => {
                             let doc=documents.get(uri).ok_or("Document is not open")?;

@@ -40,6 +40,14 @@ state; click it or choose **Tools → Restart CrossBreeze Language Server** to r
 Semantic colors can be customized under **Editor → Color Scheme → XCSS**. Lexical
 highlighting remains available when the server is unavailable.
 
+Hover over XCSS symbols to see formatted declarations with analyzed types.
+Callable hints show parameter types, defaults, return types for functions, and
+content support. Registered variables include their initial value and inheritance
+behavior; constants show their initializer source without evaluating expressions.
+The declaring source path appears at the bottom beside the XCSS file icon, relative
+to its workspace root or absolute when outside the workspace. These hints use the same
+analysis as navigation and follow unsaved edits.
+
 Basic editing also works without the server: the IDE's line and block comment
 actions use CSS `/* ... */` comments, braces/parentheses/brackets and quotes are
 paired automatically, and Enter preserves indentation and adds a configured
@@ -88,6 +96,15 @@ Completion uses the same module and group information. It suggests styles-map
 keys, group names, contextual variant values, and class names inside
 `@variants` and `composes`. TypeScript features use the file's project
 configuration, and usages include matching files that are closed in the editor.
+
+In XCSS, completion offers CSS and XCSS at-rule names after `@`. Callable
+completion after `@:` uses local, imported, namespace-qualified, and uniquely
+resolved global symbols: functions in values, utilities and injections in
+statements. Names match case-insensitive subsequences, so `Grid` or `egc` can
+find `equalGridColumns`. The IDE filters an open lookup locally as you type;
+accepting a suggestion replaces only the name and preserves arguments and bodies.
+Callable candidate support requires the XCSS engine release containing the
+upstream completion changes; the dependency remains at 0.17.0 until that release.
 
 ### Inline XCSS diagnostics
 
@@ -177,6 +194,21 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 ./gradlew test -Pcrossbreeze.nativeDebug=true
 ```
 
+On Windows, launch a separate test WebStorm with the plugin built from the current
+sources:
+
+```powershell
+.\scripts\run-test-ide.ps1
+.\scripts\run-test-ide.ps1 -ProjectPath C:\Projects\MyApp
+```
+
+The script builds the Kotlin plugin and native executables, then loads them in
+Gradle's isolated IDE sandbox. Debug native builds are the default; pass `-Release`
+for optimized executables, or `-PrepareOnly` to build the sandbox without opening
+the IDE. It prefers a cached WebStorm 2026.3 JetBrains runtime, then `JAVA_HOME`
+or Java on `PATH`; use `-JavaHome` to select an installation explicitly. The first
+run may download the IDE and build dependencies. Manual IDE testing is left to you.
+
 Build a release executable and distribution files for a supported target:
 
 ```sh
@@ -196,7 +228,7 @@ then run:
 
 The native bundle manifest records the target, build profile, dependency notices,
 and SHA-256 hashes. Archive verification rejects debug bundles, missing files,
-and Node artifacts. CrossBreeze consumes XCSS 0.15.0 from crates.io, pinned in
+and Node artifacts. CrossBreeze consumes XCSS 0.17.0 from crates.io, pinned in
 Cargo.lock. The launchers, setup planner, and Gradle build use the Rust executable.
 
 ### Guided CrossFigma import
@@ -211,10 +243,10 @@ window, choose the output directory, and map collection modes to themes and
 screens. Each mapping row selects one collection; repeat the theme/screen name
 for additional collections. Screens also require a media query. Unit mappings
 support exact token names and prefixes. Save configuration, then choose
-**Generate XCSS** to run the bundled XCSS CLI 0.15.0 without Node.js.
+**Generate XCSS** to run the bundled XCSS CLI 0.17.0 without Node.js.
 
 Snapshots and successful-generation state are retained in local IDE workspace
 settings. Existing generations use **Update XCSS** to refresh tokens and migrate
 XCSS references. Updates require the `.cross-figma.json` baseline created by CLI
-0.15.0 import. For older generated files, import the previous snapshot with CLI
-0.15.0 first.
+0.15.0 or later. For older generated files, import the previous snapshot with the
+bundled CLI first.

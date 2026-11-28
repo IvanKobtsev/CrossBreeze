@@ -18,6 +18,7 @@
     <postStartupActivity implementation="dev.crossbreeze.jetbrains.ViteSetupStartup"/>
     <colorProvider implementation="dev.crossbreeze.jetbrains.XcssColorProvider"/>
     <lang.parserDefinition language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssParserDefinition"/>
+    <completion.contributor language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssCompletionContributor" order="first"/>
     <lang.commenter language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssCommenter"/>
     <lang.braceMatcher language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssBraceMatcher"/>
     <lang.quoteHandler fileType="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssQuoteHandler"/>

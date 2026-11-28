@@ -121,6 +121,11 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
         }
     }
     override val lspCustomization = object : LspCustomization() {
+        override val completionCustomizer = object : com.intellij.platform.lsp.api.customization.LspCompletionSupport() {
+            override fun shouldRunCodeCompletion(parameters: com.intellij.codeInsight.completion.CompletionParameters): Boolean =
+                parameters.originalFile.language != XcssLanguage ||
+                    XcssCompletionContext.at(parameters.editor.document.charsSequence, parameters.offset) == null
+        }
         // Editable ElementColorProvider icons replace the passive LSP inlays.
         override val documentColorCustomizer = LspDocumentColorDisabled
         override val formattingCustomizer = object : LspFormattingSupport() {

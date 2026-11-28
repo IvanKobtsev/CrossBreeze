@@ -64,7 +64,7 @@ class CrossBreezeInstalledServerTest : BasePlatformTestCase() {
             @Suppress("UNREACHABLE_CODE") error("No response")
         }.get(20, TimeUnit.SECONDS)
         try {
-            send("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"workspaceFolders":[]}}""")
+            send("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"hover":{"contentFormat":["markdown","plaintext"]}}},"workspaceFolders":[]}}""")
             val initialized = response(1)
             assertTrue(initialized.getAsJsonObject("result").getAsJsonObject("capabilities").get("documentFormattingProvider").asBoolean)
             assertTrue(initialized.getAsJsonObject("result").getAsJsonObject("capabilities").getAsJsonObject("semanticTokensProvider").get("full").asBoolean)
@@ -100,6 +100,12 @@ class CrossBreezeInstalledServerTest : BasePlatformTestCase() {
                 assertTrue(warning.get("message").asString.startsWith(prefix), warning.toString())
             }
             assertTrue(css.all { it.get("severity").asInt == 2 })
+            send("""{"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{"textDocument":{"uri":"untitled:smoke.xcss"},"position":{"line":0,"character":10}}}""")
+            val hover = response(9).getAsJsonObject("result")
+            val hoverContents = hover.getAsJsonObject("contents")
+            assertEquals("markdown", hoverContents.get("kind").asString)
+            assertEquals("```XCSS\n--size: length\n```\n\n**Initial value**\n\n```XCSS\n1px\n```\n\n**Inherits:** true\n\n---\n\n<p><icon src=\"dev.crossbreeze.jetbrains.XcssIcons.File\"/> &nbsp;untitled:smoke.xcss</p>", hoverContents.get("value").asString)
+            assertEquals(8, hover.getAsJsonObject("range").getAsJsonObject("start").get("character").asInt)
             send("""{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:format.xcss","languageId":"xcss","version":1,"text":".a{color:red}"}}}""")
             send("""{"jsonrpc":"2.0","id":5,"method":"textDocument/formatting","params":{"textDocument":{"uri":"untitled:format.xcss"},"options":{"tabSize":2,"insertSpaces":true}}}""")
             val formatted = response(5).getAsJsonArray("result")
