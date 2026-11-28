@@ -52,7 +52,7 @@ class CrossFigmaGenerationTest : BasePlatformTestCase() {
         } finally { super.tearDown() }
     }
 
-    private fun descendants(component: Component): List<Component> = listOf(component) +
+    private fun descendants(component: Component): List<Component> = if (!component.isVisible) emptyList() else listOf(component) +
         if (component is Container) component.components.flatMap(::descendants) else emptyList()
     private fun click(text: String) = descendants(panel.component).filterIsInstance<JButton>().single { it.text == text }.doClick()
 
@@ -66,7 +66,8 @@ class CrossFigmaGenerationTest : BasePlatformTestCase() {
         assertFalse(table.isEditing)
         editor.stopCellEditing() // A late editor event must not write into the deleted row.
         assertEquals(1, table.rowCount)
-        click("Save config")
+        click("Generate XCSS")
+        PlatformTestUtil.waitWithEventsDispatching("XCSS import", { descendants(panel.component).filterIsInstance<JButton>().any { it.text == "Update XCSS" && it.isEnabled } || errors.isNotEmpty() }, 30000)
         assertEmpty(errors)
     }
 

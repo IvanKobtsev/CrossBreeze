@@ -13,7 +13,6 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.components.*
 import com.intellij.ide.plugins.cl.PluginAwareClassLoader
-import com.intellij.openapi.fileChooser.*
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -27,6 +26,7 @@ import java.nio.file.*
 import javax.swing.*
 import javax.swing.table.DefaultTableModel
 import java.awt.BorderLayout
+import java.awt.CardLayout
 
 internal const val SNAPSHOT_LIMIT = 32 * 1024 * 1024
 internal fun parseSnapshot(bytes: ByteArray): JsonObject {
@@ -123,6 +123,11 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     private var snapshot: JsonObject? = null
     private var original: String? = null
     private var document = JsonObject()
+    private var configured = false
+    private var savedForm: JsonObject? = null
+    private var receiveToken: Any? = null
+    private val views = JPanel(CardLayout())
+    private val setup = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); border = JBUI.Borders.empty(12) }
     private val content = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); border = JBUI.Borders.empty(12) }
     private val status = JBLabel(" ")
     private val diagnostics = JBTextArea().apply { isEditable = false; lineWrap = true; wrapStyleWord = true; rows = 5 }
@@ -135,9 +140,29 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     @Volatile private var disposed = false
     @Volatile private var process: Process? = null
     init {
-        component.add(JBScrollPane(content), BorderLayout.CENTER)
-        component.add(JPanel(BorderLayout()).apply { add(status, BorderLayout.NORTH); add(JBScrollPane(diagnostics), BorderLayout.CENTER) }, BorderLayout.SOUTH)
-        render()
+        views.add(JBScrollPane(setup).apply { border = JBUI.Borders.empty() }, "setup")
+        views.add(JPanel(BorderLayout()).apply {
+            add(JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                border = JBUI.Borders.empty(12)
+                add(paragraph("Waiting to receive tokens from CrossFigma…"))
+                add(Box.createVerticalStrut(JBUI.scale(12)))
+                add(paragraph("Open the ‘CrossFigma’ plugin inside your Figma file and click ‘Send design tokens to CrossBreeze’."))
+                add(Box.createVerticalStrut(JBUI.scale(12)))
+                add(button("Cancel waiting") { stopReceiving(); showScreen(if (snapshot == null) "setup" else "configuration") })
+            }, BorderLayout.NORTH)
+        }, "waiting")
+        views.add(JPanel(BorderLayout()).apply {
+            add(JBScrollPane(content), BorderLayout.CENTER)
+            add(JPanel(BorderLayout()).apply { add(status, BorderLayout.NORTH); add(JBScrollPane(diagnostics), BorderLayout.CENTER) }, BorderLayout.SOUTH)
+        }, "configuration")
+        component.add(views, BorderLayout.CENTER)
+        renderSetup()
+        attempt {
+            loadConfig()
+            if (configured) snapshot = state.snapshots[root.toString()]?.let { runCatching { parseSnapshot(it.toByteArray()) }.getOrNull() }
+            render()
+        }
     }
     private fun button(label: String, action: () -> Unit) = JButton(label).apply { addActionListener { attempt(action) } }
     private fun attempt(action: () -> Unit) {
@@ -160,32 +185,68 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
                 }.show()
             }).notify(project)
     }
+    private fun paragraph(text: String) = JBTextArea(text).apply {
+        isEditable = false; isOpaque = false; lineWrap = true; wrapStyleWord = true
+        columns = 25; rows = 3; font = UIManager.getFont("Label.font")
+        alignmentX = java.awt.Component.LEFT_ALIGNMENT
+        maximumSize = java.awt.Dimension(Int.MAX_VALUE, preferredSize.height)
+    }
+    private fun receiveButton(primary: Boolean = false): JButton {
+        val label = "Receive design tokens from CrossFigma"
+        val button = if (primary) object : JButton(label) { override fun isDefaultButton() = true } else JButton(label)
+        return button.apply {
+            alignmentX = java.awt.Component.LEFT_ALIGNMENT
+            addActionListener { attempt { startReceiving() } }
+        }
+    }
+    private fun snapshotImportButton() = JButton("Import design tokens from JSON snapshot").apply {
+        name = "disabledSnapshotImport"
+        isEnabled = false
+        alignmentX = java.awt.Component.LEFT_ALIGNMENT
+        toolTipText = "JSON snapshot import is not available yet."
+    }
+    private fun showScreen(name: String) { (views.layout as CardLayout).show(views, name) }
+    private fun renderSetup() {
+        setup.removeAll()
+        setup.add(paragraph(if (configured) "Receive design tokens from CrossFigma to update your existing XCSS setup."
+            else "Set up CrossFigma to generate XCSS variables and typography from your Figma file."))
+        setup.add(Box.createVerticalStrut(JBUI.scale(12)))
+        setup.add(receiveButton(primary = true))
+        setup.add(Box.createVerticalStrut(JBUI.scale(8)))
+        setup.add(snapshotImportButton())
+        setup.revalidate(); setup.repaint()
+    }
+    private fun startReceiving() {
+        if (!discard()) return
+        // Each session has its own owner so a delayed stop cannot close a newer receiver.
+        val token = Any()
+        SnapshotReceiver.start(token) { bytes ->
+            val parsed = parseSnapshot(bytes)
+            ApplicationManager.getApplication().invokeAndWait {
+                check(!disposed && receiveToken === token) { "Receiving was cancelled or the destination project closed" }
+                try { accept(parsed) } catch (error: Exception) { reportError(error); throw error }
+            }
+        }
+        receiveToken = token
+        showScreen("waiting")
+    }
+    private fun stopReceiving() {
+        val token = receiveToken
+        receiveToken = null
+        token?.let(SnapshotReceiver::stop)
+    }
     private fun render() {
+        if (snapshot == null) {
+            renderSetup()
+            showScreen("setup")
+            return
+        }
         // Detached tables must not keep editors or listeners on the reused models.
         tables.forEach { it.cellEditor?.cancelCellEditing(); it.model = DefaultTableModel() }
         content.removeAll(); tables.clear()
         content.add(JBLabel("Target: $root"))
-        content.add(button("Import tokens with CrossFigma directly") {
-            if (!discard()) return@button
-            SnapshotReceiver.start(this) { bytes ->
-                val parsed = parseSnapshot(bytes)
-                ApplicationManager.getApplication().invokeAndWait {
-                    check(!disposed) { "Destination project closed" }
-                    try { accept(parsed) } catch (error: Exception) { reportError(error); throw error }
-                }
-            }
-            status.text = "Waiting: run CrossFigma’s Send design tokens to CrossBreeze action."
-        })
-        content.add(button("Cancel waiting") { SnapshotReceiver.stop(this); status.text = "Waiting cancelled" })
-        content.add(button("Import tokens from CrossFigma snapshot JSON") {
-            if (!discard()) return@button
-            FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleFileDescriptor("json"), project, null)?.let {
-                require(it.length <= SNAPSHOT_LIMIT) { "Snapshot exceeds 32 MiB" }
-                SnapshotReceiver.stop(this)
-                accept(parseSnapshot(it.contentsToByteArray()))
-            }
-        })
-        snapshot = snapshot ?: state.snapshots[root.toString()]?.let { runCatching { parseSnapshot(it.toByteArray()) }.getOrNull() }
+        content.add(receiveButton())
+        content.add(snapshotImportButton())
         snapshot?.let { doc ->
             content.add(JBLabel("${doc.getAsJsonArray("collections").size()} collections · ${doc.getAsJsonArray("variables").size()} variables"))
             content.add(JBLabel("Collections and modes:"))
@@ -193,12 +254,10 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
                 val c = collection.asJsonObject
                 content.add(JBLabel("${c["name"].asString}: " + c.getAsJsonArray("modes").joinToString { it.asJsonObject["name"].asString }))
             }
-            try { loadConfig() } catch (e: Exception) { reportError(e); content.revalidate(); content.repaint(); return }
             content.add(JBLabel("Output directory")); content.add(output)
             table("Themes (one row per collection mapping)", themes)
             table("Screens (one row per collection mapping)", screens)
             table("Units", units)
-            content.add(button(if (original == null) "Create XCSS config" else "Save config") { save(); status.text = "Configuration saved" })
             val previous = root.toString() in state.generated || generatedFilesExist()
             generate.text = if (previous) "Update XCSS" else "Generate XCSS"
             generate.isEnabled = true
@@ -208,10 +267,16 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             content.add(generate)
 
         }
+        savedForm = runCatching { configuration() }.getOrNull()
+        showScreen("configuration")
         content.revalidate(); content.repaint()
     }
-    private fun discard(): Boolean = snapshot == null || Messages.showYesNoDialog(project, "Discard unsaved configuration edits?", "CrossBreeze", Messages.getQuestionIcon()) == Messages.YES
+    private fun discard(): Boolean {
+        val dirty = snapshot != null && (tables.any { it.isEditing } || runCatching { configuration() != savedForm }.getOrDefault(true))
+        return !dirty || Messages.showYesNoDialog(project, "Replace unsaved configuration edits when new tokens arrive?", "CrossBreeze", Messages.getQuestionIcon()) == Messages.YES
+    }
     private fun accept(doc: JsonObject) {
+        loadConfig()
         snapshot = doc; state.snapshots[root.toString()] = doc.toString(); state.target = root.toString()
         render(); status.text = "Snapshot imported. Review configuration before generation."
     }
@@ -240,7 +305,9 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         original = loaded.text
         document = loaded.json
         val cfg = document.getAsJsonObject("cross-figma") ?: JsonObject()
-        output.text = cfg["output"]?.asString ?: "src/styles/generated"
+        configured = cfg["output"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.isNotBlank() == true
+        output.text = cfg["output"]?.asString?.takeIf { it.isNotBlank() } ?: "src/styles/generated"
+        tables.forEach { it.cellEditor?.cancelCellEditing(); it.model = DefaultTableModel() }
         themes.rowCount = 0; screens.rowCount = 0; units.rowCount = 0
         for ((key, value) in cfg.getAsJsonObject("themes")?.entrySet().orEmpty()) {
             val mappings = value.asJsonObject.getAsJsonObject("modes")?.entrySet().orEmpty()
@@ -300,6 +367,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         val saved = XcssConfigFiles.write(project, XcssConfigFiles.Snapshot(configPath(), original, document), mapOf("cross-figma" to cfg))
         original = saved.text
         document = saved.json
+        savedForm = cfg.deepCopy()
     }
     private fun generatedFilesExist(): Boolean {
         val directory = root.resolve(output.text)
@@ -311,7 +379,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         require(!updating || Files.isRegularFile(root.resolve(output.text).resolve(".cross-figma.json"))) { "Update needs a baseline from CLI 0.14.1. Import the previous snapshot with CLI 0.14.1 first, then retry." }
         val binary = pluginRoot().resolve("server/" + if (com.intellij.openapi.util.SystemInfo.isWindows) "xcss.exe" else "xcss")
         require(Files.isRegularFile(binary)) { "Bundled XCSS CLI is missing. Reinstall CrossBreeze." }
-        SnapshotReceiver.stop(this)
+        stopReceiving()
         setEnabled(content, false); status.text = if (updating) "Updating XCSS…" else "Generating XCSS…"
         val bytes = snapshot!!.toString().toByteArray()
         ApplicationManager.getApplication().executeOnPooledThread {
@@ -332,7 +400,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
                 if (!disposed) {
                     setEnabled(content, true)
                     attempt {
-                        result.onSuccess { diagnostics.text = it; if (root.toString() !in state.generated) state.generated.add(root.toString()); render(); status.text = if (updating) "XCSS updated successfully" else "XCSS generated successfully" }
+                        result.onSuccess { diagnostics.text = it; if (root.toString() !in state.generated) state.generated.add(root.toString()); loadConfig(); render(); status.text = if (updating) "XCSS updated successfully" else "XCSS generated successfully" }
                             .onFailure { generate.isEnabled = true; status.text = " "; reportError(it) }
                     }
                     LocalFileSystem.getInstance().refresh(true)
@@ -340,7 +408,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             }
         }
     }
-    private fun setEnabled(component: java.awt.Component, enabled: Boolean) { component.isEnabled = enabled; if (component is java.awt.Container) component.components.forEach { setEnabled(it, enabled) } }
-    override fun dispose() { disposed = true; SnapshotReceiver.stop(this); process?.destroy() }
+    private fun setEnabled(component: java.awt.Component, enabled: Boolean) { component.isEnabled = enabled && component.name != "disabledSnapshotImport"; if (component is java.awt.Container) component.components.forEach { setEnabled(it, enabled) } }
+    override fun dispose() { disposed = true; stopReceiving(); process?.destroy() }
 }
 

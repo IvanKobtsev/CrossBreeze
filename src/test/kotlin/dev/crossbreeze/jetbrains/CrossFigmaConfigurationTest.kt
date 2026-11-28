@@ -2,6 +2,7 @@ package dev.crossbreeze.jetbrains
 
 import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.testFramework.PlatformTestUtil
 import com.google.gson.JsonParser
 import java.awt.Component
 import java.awt.Container
@@ -12,7 +13,7 @@ import javax.swing.JButton
 import javax.swing.JTextField
 
 class CrossFigmaConfigurationTest : BasePlatformTestCase() {
-    fun testImportWaitsForExplicitSaveAndPreservesUnrelatedConfiguration() {
+    fun testGenerateSavesConfigurationAndPreservesUnrelatedConfiguration() {
         val root = Files.createTempDirectory("crossbreeze-config-test")
         val state = project.service<CrossBreezeImportState>()
         val old = state.state
@@ -22,30 +23,40 @@ class CrossFigmaConfigurationTest : BasePlatformTestCase() {
         state.loadState(data)
         val config = root.resolve("xcss.config.json")
         Files.writeString(config, """{"other":{"keep":true},"cross-figma":{"output":"tokens"}}""")
-        val panel = CrossBreezeImportPanel(project, Path.of("."))
-        fun descendants(component: Component): List<Component> = listOf(component) + if (component is Container) component.components.flatMap(::descendants) else emptyList()
+        val os = if (System.getProperty("os.name").startsWith("Windows")) "windows" else if (System.getProperty("os.name").startsWith("Mac")) "mac" else "linux"
+        val arch = if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "x86_64"
+        val panel = CrossBreezeImportPanel(project, Path.of("dist/native/$os-$arch").toAbsolutePath())
+        fun descendants(component: Component): List<Component> = if (!component.isVisible) emptyList() else listOf(component) + if (component is Container) component.components.flatMap(::descendants) else emptyList()
+        fun generate() {
+            descendants(panel.component).filterIsInstance<JButton>().single { it.text in listOf("Generate XCSS", "Update XCSS") }.doClick()
+            PlatformTestUtil.waitWithEventsDispatching("XCSS generation", {
+                descendants(panel.component).filterIsInstance<JButton>().any { it.text == "Update XCSS" && it.isEnabled }
+            }, 30)
+        }
         try {
             assertFalse(Files.exists(root.resolve("tokens")))
             val controls = descendants(panel.component)
             controls.filterIsInstance<JTextField>().single().text = "new-tokens"
-            controls.filterIsInstance<JButton>().single { it.text == "Save config" }.doClick()
+            assertFalse(controls.filterIsInstance<JButton>().any { it.text in listOf("Save config", "Create XCSS config") })
+            assertEquals("tokens", XcssConfigFiles.read(config).json.getAsJsonObject("cross-figma")["output"].asString)
+            generate()
             val saved = JsonParser.parseString(Files.readString(config)).asJsonObject
             assertTrue(saved.getAsJsonObject("other")["keep"].asBoolean)
             assertEquals("new-tokens", saved.getAsJsonObject("cross-figma")["output"].asString)
-            assertFalse(Files.exists(root.resolve("new-tokens")))
+            assertTrue(Files.exists(root.resolve("new-tokens")))
+            assertFalse(descendants(panel.component).filterIsInstance<JButton>().single { it.name == "disabledSnapshotImport" }.isEnabled)
             // The retained CrossFigma form must merge general settings saved from the first tab.
             val generalBaseline = XcssConfigFiles.read(config)
             XcssConfigFiles.write(project, generalBaseline, mapOf("suffixLength" to com.google.gson.JsonPrimitive(8)))
-            controls.filterIsInstance<JTextField>().single().text = "merged-tokens"
-            controls.filterIsInstance<JButton>().single { it.text == "Save config" }.doClick()
+            generate()
             val merged = XcssConfigFiles.read(config).json
             assertEquals(8, merged["suffixLength"].asInt)
-            assertEquals("merged-tokens", merged.getAsJsonObject("cross-figma")["output"].asString)
+            assertEquals("new-tokens", merged.getAsJsonObject("cross-figma")["output"].asString)
             XcssConfigFiles.write(project, generalBaseline, mapOf("tsconfig" to com.google.gson.JsonPrimitive("app.json")))
-            assertEquals("merged-tokens", XcssConfigFiles.read(config).json.getAsJsonObject("cross-figma")["output"].asString)
+            assertEquals("new-tokens", XcssConfigFiles.read(config).json.getAsJsonObject("cross-figma")["output"].asString)
             Files.writeString(config, """{"external":true}""")
             controls.filterIsInstance<JTextField>().single().text = "overwrite"
-            controls.filterIsInstance<JButton>().single { it.text == "Save config" }.doClick()
+            descendants(panel.component).filterIsInstance<JButton>().single { it.text == "Update XCSS" }.doClick()
             assertEquals("""{"external":true}""", Files.readString(config))
         } finally {
             panel.dispose(); state.loadState(old)

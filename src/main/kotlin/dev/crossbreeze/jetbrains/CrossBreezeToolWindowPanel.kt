@@ -58,7 +58,7 @@ internal class CrossBreezeToolWindowPanel(
             add(toolbarRow(
                 tab("config", "Open XCSS config", icon("config")),
                 tab("report", "Open XCSS check report", icon("report")),
-                tab("crossfigma", "Open CrossFigma", text = "CrossFigma"),
+                tab("crossfigma", "Open CrossFigma", icon("crossfigma")),
             ), BorderLayout.WEST)
             add(toolbarRow(
                 actionButton(icon("settings"), "Open CrossBreeze settings", openSettings),

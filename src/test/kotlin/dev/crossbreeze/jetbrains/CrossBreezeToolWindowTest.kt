@@ -16,6 +16,7 @@ import javax.swing.JLabel
 import javax.swing.JTable
 import javax.swing.JTextField
 import javax.swing.JToggleButton
+import javax.swing.JTextArea
 
 class CrossBreezeToolWindowTest : BasePlatformTestCase() {
     fun testContentCreationWithoutPluginDescriptorCallback() {
@@ -46,8 +47,8 @@ class CrossBreezeToolWindowTest : BasePlatformTestCase() {
         buttons.forEach { assertEquals(it.toolTipText, it.accessibleContext.accessibleName) }
         assertNotNull(buttons[0].icon)
         assertNotNull(buttons[1].icon)
-        assertNull(buttons[2].icon)
-        assertEquals("CrossFigma", buttons[2].text)
+        assertNotNull(buttons[2].icon)
+        assertNull(buttons[2].text)
         val tabs = buttons.filterIsInstance<JToggleButton>()
         fun assertScreen(index: Int, message: String) {
             assertEquals(listOf(tabs[index]), tabs.filter { it.isSelected })
@@ -63,14 +64,14 @@ class CrossBreezeToolWindowTest : BasePlatformTestCase() {
         assertEquals(1, settingsOpened)
         assertEquals(1, reloads)
         assertScreen(1, "XCSS check report is not implemented yet.")
-        assertFalse(descendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Import tokens with CrossFigma directly" })
+        assertFalse(descendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Receive design tokens from CrossFigma" })
         tabs[2].doClick()
         assertEquals(listOf(tabs[2]), tabs.filter { it.isSelected })
-        assertTrue(visibleDescendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Import tokens with CrossFigma directly" })
+        assertTrue(visibleDescendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Receive design tokens from CrossFigma" })
         val removed = setOf("Inspect language service", "Choose project/package directory", "Reload configuration", "Open XCSS config in editor")
         assertFalse(descendants(panel.component).filterIsInstance<AbstractButton>().any { it.text in removed })
         tabs[0].doClick()
-        assertFalse(visibleDescendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Import tokens with CrossFigma directly" })
+        assertFalse(visibleDescendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Receive design tokens from CrossFigma" })
     }
 
     fun testCrossFigmaEditsSurviveNavigationAndReload() {
@@ -107,6 +108,30 @@ class CrossBreezeToolWindowTest : BasePlatformTestCase() {
             table.cellEditor.stopCellEditing()
             assertEquals("rem", table.getValueAt(0, 2))
             assertTrue(Files.readString(root.resolve("xcss.config.json")).contains("\"a\":\"px\""))
+        } finally {
+            Disposer.dispose(panel)
+            state.loadState(previous)
+            Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
+    }
+
+    fun testWaitingSurvivesTabChanges() {
+        val root = Files.createTempDirectory("crossbreeze-waiting-tabs-test")
+        val state = project.service<CrossBreezeImportState>()
+        val previous = state.state
+        state.loadState(CrossBreezeImportState.Data().apply { target = root.toString() })
+        val panel = CrossBreezeToolWindowPanel(project, { Path.of(".") })
+        try {
+            fun open(tooltip: String) = descendants(panel.component).filterIsInstance<AbstractButton>()
+                .single { it.toolTipText == tooltip }.doClick()
+            open("Open CrossFigma")
+            visibleDescendants(panel.component).filterIsInstance<AbstractButton>().single { it.text == "Receive design tokens from CrossFigma" }.doClick()
+            open("Open XCSS config")
+            open("Open XCSS check report")
+            open("Open CrossFigma")
+            assertTrue(visibleDescendants(panel.component).filterIsInstance<JTextArea>().any { it.text.contains("Waiting to receive tokens") })
+            visibleDescendants(panel.component).filterIsInstance<AbstractButton>().single { it.text == "Cancel waiting" }.doClick()
+            assertTrue(visibleDescendants(panel.component).filterIsInstance<AbstractButton>().any { it.text == "Receive design tokens from CrossFigma" })
         } finally {
             Disposer.dispose(panel)
             state.loadState(previous)
