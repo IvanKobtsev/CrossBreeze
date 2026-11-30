@@ -625,7 +625,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     _watcher = Some(native_watcher);
                     Ok(
-                        json!({"capabilities":{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"colorProvider":true,"completionProvider":{"triggerCharacters":[".","\"","'","<","@",":"]},"documentFormattingProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":xcss_language_service::TOKEN_TYPES,"tokenModifiers":["declaration"]},"full":true}},"serverInfo":{"name":"CrossBreeze","version":env!("CARGO_PKG_VERSION")}}),
+                        json!({"capabilities":{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"hoverProvider":true,"colorProvider":true,"completionProvider":{"triggerCharacters":[".","\"","'","<","@",":","$","-","("]},"documentFormattingProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":xcss_language_service::TOKEN_TYPES,"tokenModifiers":["declaration"]},"full":true}},"serverInfo":{"name":"CrossBreeze","version":env!("CARGO_PKG_VERSION")}}),
                     )
                 }
                 "crossbreeze/status" => Ok(json!(format!(
@@ -854,7 +854,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             json!({"contents":crossbreeze::hover::render(&h, hover_format, &workspace.roots),"range":range(&h.range)})
                         })),
-                        "textDocument/completion" => Ok(json!({"isIncomplete":false,"items":snapshot.completion(&file,pos).iter().map(|c| json!({"label":c.label,"kind":match c.kind { "class"=>7,"variantGroup"=>13,"function"|"util"|"injection"=>3,_=>20 },"textEdit":{"range":range(&c.range),"newText":c.new_text}})).collect::<Vec<_>>()})),
+                        "textDocument/completion" => Ok(json!({"isIncomplete":false,"items":snapshot.completion(&file,pos).iter().map(|c| json!({"label":c.label,"kind":match c.kind { "class"=>7,"variantGroup"=>13,"function"|"util"|"injection"=>3,"variable"|"parameter"=>6,"constant"=>21,_=>20 },"textEdit":{"range":range(&c.range),"newText":c.new_text}})).collect::<Vec<_>>()})),
                         "textDocument/semanticTokens/full" => Ok(semantic(&snapshot, &file, if typescript { documents.get(uri) } else { None })),
                         "textDocument/formatting" => {
                             let doc=documents.get(uri).ok_or("Document is not open")?;

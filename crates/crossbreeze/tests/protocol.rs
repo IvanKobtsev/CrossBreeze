@@ -191,6 +191,135 @@ fn completion_includes_unfiltered_statement_callables_and_value_functions() {
 }
 
 #[test]
+fn variable_and_lexical_completion_preserves_kinds_edits_and_scope() {
+    let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[]}));
+    let definitions = "$base = 1px; @vars { --gap = 2px; } .a { --a\\+b: red; } ";
+    for (index, (context, label, kind, original, replacement)) in [
+        (
+            ".b { width: --zz|suffix; }",
+            "--gap",
+            6,
+            "--zzsuffix",
+            "--gap",
+        ),
+        (".b { width: var(|, red); }", "--gap", 6, "", "--gap"),
+        (
+            ".b { /* 😀 */ width: var(ab|suffix, red); }",
+            "--a+b",
+            6,
+            "absuffix",
+            "--a\\2b b",
+        ),
+        (
+            ".b { width: $zz|suffix; }",
+            "$base",
+            21,
+            "$zzsuffix",
+            "$base",
+        ),
+        (
+            "@util paint($amount: length) { width: $zz|; }",
+            "$amount",
+            6,
+            "$zz",
+            "$amount",
+        ),
+        (
+            "@function size($amount: length = $zz|): length => $amount;",
+            "$base",
+            21,
+            "$zz",
+            "$base",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let marked = format!("{definitions}{context}");
+        let cursor = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        let uri = format!("untitled:references-{index}.xcss");
+        client.open(&uri, &text);
+        let source =
+            xcss_source::SourceFile::new(xcss_source::FileId(uri.clone()), 1, text.clone());
+        let position = source.byte_to_utf16(cursor).unwrap();
+        let result = client.request("textDocument/completion", json!({"textDocument":{"uri":uri},"position":{"line":position.line,"character":position.character}}));
+        assert_eq!(result["isIncomplete"], false);
+        let items = result["items"].as_array().unwrap();
+        let item = items
+            .iter()
+            .find(|item| item["label"] == label)
+            .unwrap_or_else(|| panic!("{context}: {result}"));
+        assert_eq!(item["kind"], kind);
+        assert_eq!(item["textEdit"]["newText"], replacement);
+        let edit_position = |key: &str| xcss_source::Position {
+            line: item["textEdit"]["range"][key]["line"].as_u64().unwrap() as usize,
+            character: item["textEdit"]["range"][key]["character"]
+                .as_u64()
+                .unwrap() as usize,
+        };
+        let start = source.utf16_to_byte(edit_position("start")).unwrap();
+        let end = source.utf16_to_byte(edit_position("end")).unwrap();
+        assert_eq!(&text[start..end], original);
+        assert_eq!(
+            format!("{}{}{}", &text[..start], replacement, &text[end..]),
+            if original.is_empty() {
+                marked.replacen('|', replacement, 1)
+            } else {
+                text.replacen(original, replacement, 1)
+            }
+        );
+        assert!(!items.iter().any(|item| item["label"] == "$zz"));
+    }
+}
+
+#[test]
+fn reference_completion_excludes_non_values_and_follows_unsaved_changes() {
+    let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[]}));
+    let uri = "untitled:reference-context.xcss";
+    for (index, context) in [
+        "$| = 2px;",
+        ".a { --|: red; }",
+        ".--| {}",
+        "/* $| */",
+        ".a { content: '--|'; }",
+        ".a { color: url(--|); }",
+        "@raw { color: $|; }",
+        "@util paint($|: length) {}",
+        ".a { color: var(--gap, |); }",
+        ".a { color: $|; } $later = red;",
+        "@util paint($arg: length) {} .a { width: $|; }",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let marked = format!("@vars {{ --gap = 1px; }} {context}");
+        let cursor = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        if index == 0 {
+            client.open(uri, &text);
+        } else {
+            client.notify("textDocument/didChange", json!({"textDocument":{"uri":uri,"version":index+1},"contentChanges":[{"text":text}]}));
+        }
+        let result = client.request(
+            "textDocument/completion",
+            json!({"textDocument":{"uri":uri},"position":{"line":0,"character":cursor}}),
+        );
+        assert_eq!(result["items"], json!([]), "{context}: {result}");
+    }
+    for (version, name) in [(20, "$before"), (21, "$after")] {
+        let text = format!("{name} = 1px; .a {{ width: $ }}");
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}),
+        );
+        let result = client.request("textDocument/completion", json!({"textDocument":{"uri":uri},"position":{"line":0,"character":text.rfind('$').unwrap()+1}}));
+        assert_eq!(result["items"].as_array().unwrap().len(), 1);
+        assert_eq!(result["items"][0]["label"], name);
+    }
+}
+
+#[test]
 fn hover_negotiates_markup_preserves_utf16_ranges_and_follows_unsaved_edits() {
     for (capabilities, kind) in [
         (

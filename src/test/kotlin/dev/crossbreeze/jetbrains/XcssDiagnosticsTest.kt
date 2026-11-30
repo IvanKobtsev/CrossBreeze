@@ -27,7 +27,7 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
     fun testStylesheetAndTypescriptDiagnosticsInEditor() {
         val settings = project.getService(CrossBreezeSettings::class.java)
         settings.state.enabled = false
-        val validStyle = "@vars { @provided --button-width: length; }\n.valid {}"
+        val validStyle = "@vars { --button-width: length; }\n.valid {}"
         val stylesheet = myFixture.tempDirFixture.createFile("theme.xcss", "$validStyle\nbogus;")
         val warningStylesheet = myFixture.tempDirFixture.createFile("warning.xcss", "@msesdia screen { .a { color: red; } }")
         myFixture.tempDirFixture.createFile("xcss-env.d.ts", """

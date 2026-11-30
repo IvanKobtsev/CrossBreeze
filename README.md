@@ -79,7 +79,7 @@ calculated by XCSS's selector API; editor specificity hints and warnings are not
 enabled in this release.
 
 Ctrl/Cmd-click and **Go to Declaration** follow `styles.button`
-to all its selectors, `cssVars.buttonWidth` to its `@provided` declaration,
+to all its selectors, `cssVars.buttonWidth` to its variable declaration,
 `Variants<"Button">` to the group name, and a typed value such
 as `variant="primary"` to its member in the `@variants` list. **Show Usages**
 works from those references and their stylesheet declarations. Variant members
@@ -89,7 +89,7 @@ Import the named exports with `import { styles, cssVars, type Variants } from ".
 Ctrl/Cmd-click on `styles` opens the stylesheet, on `cssVars` opens its
 `@vars` blocks, and on `Variants` opens its group declarations. WebStorm
 shows a chooser when there are several destinations. Set colors for XCSS
-imports, class names, and provided variable names under **Editor → Color
+imports, class names, and exported variable names under **Editor → Color
 Scheme → XCSS → TypeScript**.
 
 Completion uses the same module and group information. It suggests styles-map
@@ -103,15 +103,19 @@ resolved global symbols: functions in values, utilities and injections in
 statements. Names match case-insensitive subsequences, so `Grid` or `egc` can
 find `equalGridColumns`. The IDE filters an open lookup locally as you type;
 accepting a suggestion replaces only the name and preserves arguments and bodies.
-Callable candidate support uses the published XCSS 0.18.0 engine bundled with
-CrossBreeze.
+The same fuzzy lookup suggests CSS variables after `--` and in the first argument
+of `var(...)`, and constants and callable parameters after `$`. XCSS determines
+visibility, lexical scope, and declaration order. Accepting a suggestion replaces
+the reference, including any existing suffix, and preserves surrounding expressions
+and `var()` fallbacks. Candidate support uses the published XCSS 0.19.0 engine
+bundled with CrossBreeze.
 
 ### Inline XCSS diagnostics
 
 WebStorm underlines XCSS analyzer errors in open stylesheets and in TypeScript
 files covered by a project configuration. Hover over a highlight to see its
 stable `XC-*` code and explanation. TypeScript diagnostics cover unknown
-classes, provided variables and variant groups, invalid variant values, unresolved
+classes, exported variables and variant groups, invalid variant values, unresolved
 XCSS imports, and invalid `xClass` and `xVars` JSX attributes. Unsaved stylesheet
 and TypeScript edits refresh the highlights.
 
@@ -228,7 +232,7 @@ then run:
 
 The native bundle manifest records the target, build profile, dependency notices,
 and SHA-256 hashes. Archive verification rejects debug bundles, missing files,
-and Node artifacts. CrossBreeze consumes XCSS 0.18.0 from crates.io, pinned in
+and Node artifacts. CrossBreeze consumes XCSS 0.19.0 from crates.io, pinned in
 Cargo.lock. The launchers, setup planner, and Gradle build use the Rust executable.
 
 ### Guided CrossFigma import
@@ -243,7 +247,7 @@ window, choose the output directory, and map collection modes to themes and
 screens. Each mapping row selects one collection; repeat the theme/screen name
 for additional collections. Screens also require a media query. Unit mappings
 support exact token names and prefixes. Save configuration, then choose
-**Generate XCSS** to run the bundled XCSS CLI 0.18.0 without Node.js.
+**Generate XCSS** to run the bundled XCSS CLI 0.19.0 without Node.js.
 
 Snapshots and successful-generation state are retained in local IDE workspace
 settings. Existing generations use **Update XCSS** to refresh tokens and migrate

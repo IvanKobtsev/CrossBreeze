@@ -18,9 +18,9 @@ class XcssCompletionServiceTest : BasePlatformTestCase() {
             // With no running server this returns no candidates, but it must still
             // instantiate the real project service through the completion contributor.
             myFixture.completeBasic()
-            val source = project.service<XcssCallableCompletionSource>()
-            assertInstanceOf(source, XcssLspCallableCompletionSource::class.java)
-            assertSame(source, project.service<XcssCallableCompletionSource>())
+            val source = project.service<XcssCompletionSource>()
+            assertInstanceOf(source, XcssLspCompletionSource::class.java)
+            assertSame(source, project.service<XcssCompletionSource>())
         } finally {
             settings.state.enabled = false
         }

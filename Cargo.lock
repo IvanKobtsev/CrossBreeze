@@ -1516,9 +1516,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xcss-analysis"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c502433c2bb89acb7a38b6a00f9a26c0c1817eb475019ef34c763aab27f83634"
+checksum = "023a5359326b403ba0114b81262e08d8d7ff1651309fe4ac1152c680415d7145"
 dependencies = [
  "xcss-source",
  "xcss-syntax",
@@ -1526,9 +1526,9 @@ dependencies = [
 
 [[package]]
 name = "xcss-format"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf49d925898a0f76a84e051646fdf8378a0a774f5c1d34aea0d60ff5ed4c4e41"
+checksum = "aa7914c50b32cb24b70306fb4e295d34db2e26c9797ae5068bb8ca3cbc38775a"
 dependencies = [
  "malva",
  "xcss-source",
@@ -1537,9 +1537,9 @@ dependencies = [
 
 [[package]]
 name = "xcss-language-service"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3861391c08f47e1a239adf0deef91e6eb56943a55b66130108f5b9fd0cfd3d0c"
+checksum = "ebda62322b530b079916dbdc38c18e8e197d5195fdbc11b2456b5733a7aebaf7"
 dependencies = [
  "xcss-analysis",
  "xcss-source",
@@ -1549,15 +1549,15 @@ dependencies = [
 
 [[package]]
 name = "xcss-source"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "001fa326732a8327e0d754140cfddb293b52346c3c8f91bec65743dbe528e99f"
+checksum = "a4f15fb6411b1658c7e55ff660e754996624755ffa3f9cbe95235b9e694ad103"
 
 [[package]]
 name = "xcss-syntax"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a57327ad773feb1ce41d70c4f85be6048b8f657d80eae545ead3ab787e319448"
+checksum = "bd94248da6b838d6df3387ae4d43764ce859548200d2ce43a34c6dc408535d1c"
 dependencies = [
  "raffia 0.13.0",
  "xcss-source",
@@ -1565,9 +1565,9 @@ dependencies = [
 
 [[package]]
 name = "xcss-typescript"
-version = "0.18.0"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02adb152f064bffba50cb4313737912a25cbb41f693436c8efb8c8b7a4737f09"
+checksum = "b17c80a4b83e2d7551923b5c901b5e8a35f965167f0d1835c28ae587d3bcf2d4"
 dependencies = [
  "serde_json",
  "tsrs_ast",

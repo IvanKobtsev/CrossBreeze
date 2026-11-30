@@ -660,7 +660,7 @@ mod tests {
         fs::write(root.join("node_modules/units/dist/index.d.ts"), "export declare function deg(n:number): '23deg'; export declare function px(n:number): '23px';").unwrap();
         fs::write(
             root.join("src/theme.xcss"),
-            "@vars { @provided --width = 12px; } .button {}",
+            "@vars { --width = 12px; } .button {}",
         )
         .unwrap();
         let source = "import {cssVars,styles} from './theme.xcss'; import {deg,px} from 'units'; const el = <div xClass={styles.button} xVars={{[cssVars.width]:deg(23)}}/>;";
