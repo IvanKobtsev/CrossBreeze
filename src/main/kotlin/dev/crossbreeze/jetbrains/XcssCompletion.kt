@@ -14,7 +14,7 @@ import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.CompletionItemKind
 import java.util.concurrent.CancellationException
 
-internal enum class XcssCompletionKind { AT_RULE, CALLABLE, REFERENCE }
+internal enum class XcssCompletionKind { AT_RULE, CALLABLE, REFERENCE, TYPESCRIPT_MEMBER }
 
 internal data class XcssCompletionContext(val start: Int, val prefix: String, val kind: XcssCompletionKind) {
     companion object {
@@ -185,39 +185,7 @@ class XcssCompletionContributor : CompletionContributor() {
                     while (end < document.textLength && (document.charsSequence[end].isLetterOrDigit() || document.charsSequence[end] in "_-." || document.charsSequence[end].code >= 128)) end++
                     XcssAtRules.names.map { name -> XcssCompletionCandidate(name, null, completion.start, end, name) }
                 } else parameters.originalFile.project.service<XcssCompletionSource>().candidates(parameters)
-                val valid = items.filter { it.start in 0..parameters.offset && it.end in parameters.offset..document.textLength }
-                val start = valid.firstOrNull()?.start ?: completion.start
-                val qualified = completion.kind != XcssCompletionKind.REFERENCE
-                val matcher = XcssPrefixMatcher(document.charsSequence.subSequence(start, parameters.offset).toString(), qualified)
-                val sorted = result.withPrefixMatcher(matcher).withRelevanceSorter(
-                    CompletionSorter.emptySorter().weigh(object : LookupElementWeigher("xcssFuzzy", false, true) {
-                        override fun weigh(element: LookupElement): Comparable<*> =
-                            XcssFuzzy.rank(editor.document.charsSequence.subSequence(
-                                start.coerceAtMost(editor.document.textLength),
-                                editor.caretModel.offset.coerceIn(start.coerceAtMost(editor.document.textLength), editor.document.textLength)
-                            ).toString(), element.lookupString, qualified)
-                                ?: XcssFuzzy.Rank(Int.MAX_VALUE, 0, element.lookupString)
-                    })
-                )
-                for (item in valid.distinctBy { it.label }) {
-                    // The document holds markers weakly; the lookup owns their lifetime.
-                    val edit = document.createRangeMarker(item.start, item.end).apply { isGreedyToLeft = true; isGreedyToRight = true }
-                    sorted.addElement(LookupElementBuilder.create(item.label).withIcon(XcssIcons.File).withTypeText(when (item.kind) {
-                        CompletionItemKind.Constant -> "constant"
-                        CompletionItemKind.Variable -> if (item.label.startsWith('$')) "parameter" else "variable"
-                        else -> null
-                    }).withInsertHandler { insertion, _ ->
-                        if (edit.isValid) {
-                            val editStart = edit.startOffset
-                            insertion.document.replaceString(editStart, edit.endOffset, item.newText)
-                            insertion.tailOffset = editStart + item.newText.length
-                            insertion.editor.caretModel.moveToOffset(insertion.tailOffset)
-                        }
-                        edit.dispose()
-                        insertion.setAddCompletionChar(false)
-                    })
-                }
-                result.stopHere()
+                addXcssCompletionItems(parameters, result, completion, items)
             }
         })
     }
@@ -233,6 +201,52 @@ class XcssCompletionContributor : CompletionContributor() {
     }
 
     override fun handleAutoCompletionPossibility(context: AutoCompletionContext): AutoCompletionDecision = AutoCompletionDecision.SHOW_LOOKUP
+}
+
+internal val XCSS_COMPLETION_ITEM = com.intellij.openapi.util.Key.create<Boolean>("crossbreeze.completion")
+
+/** The same lookup and tracked edits are used for stylesheet names and TSX export keys. */
+internal fun addXcssCompletionItems(
+    parameters: CompletionParameters,
+    result: CompletionResultSet,
+    completion: XcssCompletionContext,
+    items: List<XcssCompletionCandidate>,
+) {
+    val editor = parameters.editor
+    val document = editor.document
+    val valid = items.filter { it.start in 0..parameters.offset && it.end in parameters.offset..document.textLength }
+    val start = valid.firstOrNull()?.start ?: completion.start
+    val qualified = completion.kind != XcssCompletionKind.REFERENCE
+    val matcher = XcssPrefixMatcher(document.charsSequence.subSequence(start, parameters.offset).toString(), qualified)
+    val sorted = result.withPrefixMatcher(matcher).withRelevanceSorter(
+        CompletionSorter.emptySorter().weigh(object : LookupElementWeigher("xcssFuzzy", false, true) {
+            override fun weigh(element: LookupElement): Comparable<*> =
+                XcssFuzzy.rank(editor.document.charsSequence.subSequence(
+                    start.coerceAtMost(editor.document.textLength),
+                    editor.caretModel.offset.coerceIn(start.coerceAtMost(editor.document.textLength), editor.document.textLength)
+                ).toString(), element.lookupString, qualified)
+                    ?: XcssFuzzy.Rank(Int.MAX_VALUE, 0, element.lookupString)
+        })
+    )
+    for (item in valid.distinctBy { it.label }) {
+        // The document holds markers weakly; the lookup owns their lifetime.
+        val edit = document.createRangeMarker(item.start, item.end).apply { isGreedyToLeft = true; isGreedyToRight = true }
+        sorted.addElement(LookupElementBuilder.create(item.label).withIcon(XcssIcons.File).withTypeText(when (item.kind) {
+            CompletionItemKind.Constant -> "constant"
+            CompletionItemKind.Variable -> if (completion.kind == XcssCompletionKind.REFERENCE && item.label.startsWith('$')) "parameter" else "variable"
+            else -> null
+        }).withInsertHandler { insertion, _ ->
+            if (edit.isValid) {
+                val editStart = edit.startOffset
+                insertion.document.replaceString(editStart, edit.endOffset, item.newText)
+                insertion.tailOffset = editStart + item.newText.length
+                insertion.editor.caretModel.moveToOffset(insertion.tailOffset)
+            }
+            edit.dispose()
+            insertion.setAddCompletionChar(false)
+        }.also { it.putUserData(XCSS_COMPLETION_ITEM, true) })
+    }
+    result.stopHere()
 }
 
 internal data class XcssCompletionCandidate(val label: String, val kind: CompletionItemKind?, val start: Int, val end: Int, val newText: String)

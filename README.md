@@ -110,6 +110,12 @@ the reference, including any existing suffix, and preserves surrounding expressi
 and `var()` fallbacks. Candidate support uses the published XCSS 0.19.0 engine
 bundled with CrossBreeze.
 
+In TSX, members of the imported `cssVars` export use the same fuzzy lookup,
+including computed keys such as `xVars={{ [cssVars.egc]: '2px' }}`. Import aliases
+also work. Candidates come from the stylesheet's exported variable keys; typing
+filters the open lookup locally, and acceptance preserves the computed-key
+brackets and value. Other TypeScript objects retain native IDE completion.
+
 ### Inline XCSS diagnostics
 
 WebStorm underlines XCSS analyzer errors in open stylesheets and in TypeScript

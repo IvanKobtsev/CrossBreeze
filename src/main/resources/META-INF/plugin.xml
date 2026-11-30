@@ -19,6 +19,7 @@
     <colorProvider implementation="dev.crossbreeze.jetbrains.XcssColorProvider"/>
     <lang.parserDefinition language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssParserDefinition"/>
     <completion.contributor language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssCompletionContributor" order="first"/>
+    <completion.contributor language="TypeScript JSX" implementationClass="dev.crossbreeze.jetbrains.TsxCssVarsCompletionContributor" order="first"/>
     <projectService serviceInterface="dev.crossbreeze.jetbrains.XcssCompletionSource" serviceImplementation="dev.crossbreeze.jetbrains.XcssLspCompletionSource"/>
     <lang.commenter language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssCommenter"/>
     <lang.braceMatcher language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssBraceMatcher"/>

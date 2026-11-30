@@ -320,6 +320,111 @@ fn reference_completion_excludes_non_values_and_follows_unsaved_changes() {
 }
 
 #[test]
+fn tsx_xvars_completion_returns_export_keys_for_resolved_imports() {
+    let root =
+        std::env::temp_dir().join(format!("crossbreeze-tsx-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("tsconfig.json"), r#"{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","jsx":"preserve"},"files":["app.tsx"]}"#).unwrap();
+    std::fs::write(root.join("app.tsx"), "").unwrap();
+    std::fs::write(
+        root.join("theme.xcss"),
+        "@vars { --gap = 1px; --grid-columns = 2; --equal-grid-columns = 3; }",
+    )
+    .unwrap();
+    let uri = url::Url::from_file_path(root.join("app.tsx"))
+        .unwrap()
+        .to_string();
+    let root_uri = url::Url::from_directory_path(&root).unwrap().to_string();
+    let mut client = HoverClient::new(
+        json!({"capabilities":{},"workspaceFolders":[{"uri":root_uri,"name":"test"}]}),
+    );
+    for (index, (import, context, original, expected)) in [
+        (
+            "cssVars",
+            "const view = <div xVars={{ [cssVars.|]: '2px' }} />;",
+            "",
+            true,
+        ),
+        (
+            "cssVars",
+            "/* 😀 */ const view = <div xVars={{ [cssVars.eg|c]: '2px' }} />;",
+            "egc",
+            true,
+        ),
+        (
+            "cssVars as vars",
+            "const view = <div xVars={{ [vars.zz|suffix]: '2px' }} />;",
+            "zzsuffix",
+            true,
+        ),
+        (
+            "cssVars",
+            "function view(cssVars: any) { return <div xVars={{ [cssVars.|]: '2px' }} />; }",
+            "",
+            false,
+        ),
+        (
+            "cssVars",
+            "const ordinary = {}; const view = <div xVars={{ [ordinary.|]: '2px' }} />;",
+            "",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let marked = format!("import {{ {import} }} from './theme.xcss';\n{context}");
+        let cursor = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        if index == 0 {
+            client.notify("textDocument/didOpen", json!({"textDocument":{"uri":uri,"languageId":"typescriptreact","version":1,"text":text}}));
+        } else {
+            client.notify("textDocument/didChange", json!({"textDocument":{"uri":uri,"version":index+1},"contentChanges":[{"text":text}]}));
+        }
+        let source =
+            xcss_source::SourceFile::new(xcss_source::FileId(uri.clone()), 1, text.clone());
+        let position = source.byte_to_utf16(cursor).unwrap();
+        let result = client.request("textDocument/completion", json!({"textDocument":{"uri":uri},"position":{"line":position.line,"character":position.character}}));
+        assert_eq!(result["isIncomplete"], false);
+        let items = result["items"].as_array().unwrap();
+        if !expected {
+            assert!(items.is_empty(), "{context}: {result}");
+            continue;
+        }
+        let names: Vec<_> = items
+            .iter()
+            .map(|item| item["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["equalGridColumns", "gap", "gridColumns"]);
+        let item = &items[0];
+        assert_eq!(item["kind"], 6);
+        assert_eq!(item["textEdit"]["newText"], "equalGridColumns");
+        let edit_position = |key: &str| xcss_source::Position {
+            line: item["textEdit"]["range"][key]["line"].as_u64().unwrap() as usize,
+            character: item["textEdit"]["range"][key]["character"]
+                .as_u64()
+                .unwrap() as usize,
+        };
+        let start = source.utf16_to_byte(edit_position("start")).unwrap();
+        let end = source.utf16_to_byte(edit_position("end")).unwrap();
+        assert_eq!(&text[start..end], original);
+        assert_eq!(
+            format!("{}equalGridColumns{}", &text[..start], &text[end..]),
+            if original.is_empty() {
+                marked.replacen('|', "equalGridColumns", 1)
+            } else {
+                text.replacen(original, "equalGridColumns", 1)
+            }
+        );
+    }
+    drop(client);
+    std::fs::remove_file(root.join("theme.xcss")).unwrap();
+    std::fs::remove_file(root.join("app.tsx")).unwrap();
+    std::fs::remove_file(root.join("tsconfig.json")).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
 fn hover_negotiates_markup_preserves_utf16_ranges_and_follows_unsaved_edits() {
     for (capabilities, kind) in [
         (

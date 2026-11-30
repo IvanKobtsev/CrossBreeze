@@ -125,8 +125,9 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
         override val diagnosticsCustomizer = XcssDiagnosticsSupport()
         override val completionCustomizer = object : com.intellij.platform.lsp.api.customization.LspCompletionSupport() {
             override fun shouldRunCodeCompletion(parameters: com.intellij.codeInsight.completion.CompletionParameters): Boolean =
-                parameters.originalFile.language != XcssLanguage ||
+                if (parameters.originalFile.language == XcssLanguage)
                     XcssCompletionContext.at(parameters.editor.document.charsSequence, parameters.offset) == null
+                else TsxCssVarsCompletionContext.at(parameters) == null
         }
         // Editable ElementColorProvider icons replace the passive LSP inlays.
         override val documentColorCustomizer = LspDocumentColorDisabled
