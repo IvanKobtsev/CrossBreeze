@@ -1,6 +1,7 @@
 package dev.crossbreeze.jetbrains
 
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.editor.colors.CodeInsightColors
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -30,6 +31,9 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
         val validStyle = "@vars { --button-width: length; }\n.valid {}"
         val stylesheet = myFixture.tempDirFixture.createFile("theme.xcss", "$validStyle\nbogus;")
         val warningStylesheet = myFixture.tempDirFixture.createFile("warning.xcss", "@msesdia screen { .a { color: red; } }")
+        val unusedVariable = myFixture.tempDirFixture.createFile("unused-variable.xcss", "@vars { --unused = 1px; }")
+        val unusedConstant = myFixture.tempDirFixture.createFile("unused-constant.xcss", "\$unused = 1px;")
+        val unusedParameter = myFixture.tempDirFixture.createFile("unused-parameter.xcss", "@function size(\$unused: length): length => 1px;")
         myFixture.tempDirFixture.createFile("xcss-env.d.ts", """
             declare module '*.xcss' {
                 export const styles: Record<string, string>;
@@ -55,9 +59,12 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
             section = "crossbreeze.typescriptProject"
         }))
         try {
-            for ((file, code, token, fixed, severity) in listOf(
+            for ((file, code, token, fixed, severity, unused) in listOf(
                 Example(stylesheet, "XC-105", "bogus", validStyle),
                 Example(warningStylesheet, "XC-505", "@msesdia", "@media screen { .a { color: red; } }", HighlightSeverity.WARNING),
+                Example(unusedVariable, "XC-511", "--unused", "@vars { --unused = 1px; }\n.a { width: --unused; }", HighlightSeverity.WARNING, true),
+                Example(unusedConstant, "XC-512", "\$unused", "\$unused = 1px;\n.a { width: \$unused; }", HighlightSeverity.WARNING, true),
+                Example(unusedParameter, "XC-513", "\$unused", "@function size(\$unused: length): length => \$unused;", HighlightSeverity.WARNING, true),
                 Example(script, "XC-001", "missing", "import { styles, cssVars } from './theme.xcss'; styles.valid; cssVars.buttonWidth;"),
             )) {
                 // Prepare the fixture before the real editor publishes its document version.
@@ -70,6 +77,7 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
                 assertEquals(severity, diagnostic.severity)
                 assertEquals(token, document.text.substring(diagnostic.startOffset, diagnostic.endOffset))
                 assertTrue(diagnostic.toolTip.orEmpty().contains(code))
+                assertEquals(unused, diagnostic.type.getAttributesKey() == CodeInsightColors.NOT_USED_ELEMENT_ATTRIBUTES)
 
                 if (file.extension == "xcss") {
                     myFixture.editor.caretModel.moveToOffset(diagnostic.startOffset)
@@ -129,5 +137,6 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
         val token: String,
         val fixed: String,
         val severity: HighlightSeverity = HighlightSeverity.ERROR,
+        val unused: Boolean = false,
     )
 }

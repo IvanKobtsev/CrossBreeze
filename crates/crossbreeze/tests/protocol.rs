@@ -106,6 +106,7 @@ fn diagnostics_publish_warnings_alongside_errors_and_clear_them_after_edits() {
     let unknown = diagnostics.iter().find(|d| d["code"] == "XC-505").unwrap();
     assert_eq!(unknown["severity"], 2);
     assert_eq!(unknown["source"], "XCSS");
+    assert!(diagnostics.iter().all(|d| d.get("tags").is_none()));
     assert_eq!(unknown["message"], "XC-505 Unknown at-rule '@msesdia'.");
     assert_eq!(
         unknown["range"],
@@ -134,6 +135,94 @@ fn diagnostics_publish_warnings_alongside_errors_and_clear_them_after_edits() {
             json!({"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}),
         );
         assert_eq!(receive(&mut client, version), json!([]));
+    }
+}
+
+#[test]
+fn unused_declarations_are_tagged_and_clear_after_use_or_suppression() {
+    let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[],
+        "initializationOptions":{"checkCssProperties":false,"checkCssValues":false}}));
+    let uri = "untitled:unused.xcss";
+    let source = "/* 😀 */ @vars { --unused = 1px; }\n$unused = 2px;\n@function size($param: length): length => 3px;";
+    client.open(uri, source);
+    let receive = |client: &mut HoverClient, version| -> Value {
+        loop {
+            let message: Value =
+                serde_json::from_slice(&read_message(&mut client.output).unwrap().unwrap())
+                    .unwrap();
+            if message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+                && message["params"]["version"] == version
+            {
+                return message["params"]["diagnostics"].clone();
+            }
+        }
+    };
+    let published = receive(&mut client, 1);
+    let diagnostics = published.as_array().unwrap();
+    assert_eq!(diagnostics.len(), 3, "{published}");
+    for (code, name, message, line, start, end) in [
+        (
+            "XC-511",
+            "--unused",
+            "Variable '--unused' is unused in this module.",
+            0,
+            17,
+            25,
+        ),
+        (
+            "XC-512",
+            "$unused",
+            "Constant '$unused' is unused in this module.",
+            1,
+            0,
+            7,
+        ),
+        (
+            "XC-513",
+            "$param",
+            "Parameter '$param' is unused in this callable.",
+            2,
+            15,
+            21,
+        ),
+    ] {
+        let diagnostic = diagnostics.iter().find(|d| d["code"] == code).unwrap();
+        assert_eq!(diagnostic["tags"], json!([1]));
+        assert_eq!(diagnostic["severity"], 2);
+        assert_eq!(diagnostic["source"], "XCSS");
+        assert_eq!(diagnostic["message"], format!("{code} {message}"));
+        assert_eq!(
+            diagnostic["range"],
+            json!({
+                "start":{"line":line,"character":start},
+                "end":{"line":line,"character":end}
+            }),
+            "{name}"
+        );
+    }
+
+    for (version, text) in [
+        (
+            2,
+            "// @xcss-ignore XC-511\n@vars { --unused = 1px; }\n// @xcss-ignore XC-512\n$unused = 2px;\n// @xcss-ignore XC-513\n@function size($param: length): length => 3px;",
+        ),
+        (3, source),
+        (
+            4,
+            "@vars { --unused = 1px; }\n$unused = 2px;\n@function size($param: length): length => $param;\n.a { width: --unused; height: $unused; }",
+        ),
+    ] {
+        client.notify(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}),
+        );
+        let updated = receive(&mut client, version);
+        if version == 3 {
+            assert_eq!(updated, published);
+        } else {
+            assert_eq!(updated, json!([]));
+        }
     }
 }
 
