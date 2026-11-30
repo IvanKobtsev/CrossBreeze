@@ -712,3 +712,156 @@ fn stdio_initialize_and_shutdown() {
     drop(input);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn click_navigation_opens_usages_from_declarations_and_declarations_from_usages() {
+    let root = std::env::temp_dir().join(format!("crossbreeze-navigation-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    let files = [
+        (
+            "tsconfig.json",
+            r#"{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","jsx":"preserve"},"files":["app.tsx"]}"#,
+        ),
+        (
+            "theme.global.xcss",
+            ":root { --brand: red; }\n.dark { --brand: blue; }",
+        ),
+        (
+            "lib.xcss",
+            "@util grid() { display: grid; }\n@injection paint() { color: red; }\n@function size(): length => 1px;\n$base = 2px;\n@vars { --gap = 1px; }\n.lib { width: $base; padding: --gap; }",
+        ),
+        (
+            "app.xcss",
+            "@import lib from './lib';\n.a { @:lib.grid; @:lib.paint; width: @:lib.size(); color: --brand; margin: var(--brand); }\n.b { width: 1px; }",
+        ),
+        ("shadow.xcss", ".s { --brand: green; color: --brand; }"),
+        (
+            "app.tsx",
+            "import { cssVars } from './lib.xcss';\nconst view = <div xVars={{ [cssVars.gap]: '2px' }} />;",
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let uri = |name: &str| {
+        url::Url::from_file_path(root.join(name))
+            .unwrap()
+            .to_string()
+    };
+    let root_uri = url::Url::from_directory_path(&root).unwrap().to_string();
+    let mut client = HoverClient::new(
+        json!({"capabilities":{},"workspaceFolders":[{"uri":root_uri,"name":"test"}]}),
+    );
+    for (name, text) in files.iter().filter(|(n, _)| n.ends_with(".xcss")) {
+        client.open(&uri(name), text);
+    }
+    let text = |name: &str| files.iter().find(|(n, _)| *n == name).unwrap().1;
+    let at = |name: &str, needle: &str, skip: usize| {
+        let text = text(name);
+        let offset = text.find(needle).unwrap_or_else(|| panic!("{needle}")) + skip;
+        let p = xcss_source::SourceFile::new(xcss_source::FileId(name.into()), 1, text)
+            .byte_to_utf16(offset)
+            .unwrap();
+        (name.to_owned(), p.line, p.character)
+    };
+    let mut navigate = |name: &str, needle: &str, skip: usize| {
+        let (_, line, character) = at(name, needle, skip);
+        let result = client.request(
+            "crossbreeze/navigation",
+            json!({"textDocument":{"uri":uri(name)},"position":{"line":line,"character":character}}),
+        );
+        let mut locations: Vec<_> = result["locations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let path = url::Url::parse(l["uri"].as_str().unwrap())
+                    .unwrap()
+                    .to_file_path()
+                    .unwrap();
+                (
+                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    l["range"]["start"]["line"].as_u64().unwrap() as usize,
+                    l["range"]["start"]["character"].as_u64().unwrap() as usize,
+                )
+            })
+            .collect();
+        locations.sort();
+        (result["kind"].as_str().unwrap().to_owned(), locations)
+    };
+    let usages = |list: Vec<(String, usize, usize)>| ("usages".to_owned(), list);
+    let declarations = |list: Vec<(String, usize, usize)>| ("declarations".to_owned(), list);
+
+    // Utils, injections, and functions.
+    for (declaration, usage) in [
+        ("grid", "lib.grid"),
+        ("paint", "lib.paint"),
+        ("size", "lib.size"),
+    ] {
+        let target = at("lib.xcss", declaration, 0);
+        let reference = at("app.xcss", usage, 0);
+        assert_eq!(
+            navigate("lib.xcss", declaration, 1),
+            usages(vec![reference]),
+            "{declaration}"
+        );
+        assert_eq!(
+            navigate("app.xcss", usage, 5),
+            declarations(vec![target]),
+            "{usage}"
+        );
+    }
+    // XCSS constants.
+    assert_eq!(
+        navigate("lib.xcss", "$base =", 2),
+        usages(vec![at("lib.xcss", "$base;", 0)])
+    );
+    assert_eq!(
+        navigate("lib.xcss", "$base;", 2),
+        declarations(vec![at("lib.xcss", "$base =", 0)])
+    );
+    // @vars variables include TypeScript cssVars usages.
+    let (_, line, character) = at("app.tsx", "cssVars.gap", 0);
+    let ts_usage = navigate("lib.xcss", "--gap =", 3).1;
+    assert_eq!(ts_usage.len(), 2, "{ts_usage:?}");
+    assert!(
+        ts_usage.contains(&at("lib.xcss", "--gap;", 0)),
+        "{ts_usage:?}"
+    );
+    assert!(
+        ts_usage
+            .iter()
+            .any(|(f, l, c)| f == "app.tsx" && *l == line && *c >= character),
+        "{ts_usage:?}"
+    );
+    assert_eq!(
+        navigate("lib.xcss", "--gap;", 3),
+        declarations(vec![at("lib.xcss", "--gap =", 0)])
+    );
+    // Global :root variables; locally declared names shadow them.
+    let global = at("theme.global.xcss", "--brand", 0);
+    assert_eq!(
+        navigate("theme.global.xcss", "--brand", 3),
+        usages(vec![
+            at("app.xcss", "--brand;", 0),
+            at("app.xcss", "--brand)", 0)
+        ])
+    );
+    assert_eq!(
+        navigate("app.xcss", "--brand;", 3),
+        declarations(vec![global.clone()])
+    );
+    assert_eq!(
+        navigate("app.xcss", "--brand)", 3),
+        declarations(vec![global])
+    );
+    assert_eq!(
+        navigate("shadow.xcss", "--brand;", 3),
+        declarations(vec![at("shadow.xcss", "--brand:", 0)])
+    );
+    // Classes keep their declaration navigation.
+    assert_eq!(navigate("app.xcss", ".b", 1).0, "declarations");
+    let _ = std::fs::remove_dir_all(&root);
+}

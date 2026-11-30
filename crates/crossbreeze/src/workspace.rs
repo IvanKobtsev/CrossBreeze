@@ -6,7 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use url::Url;
-use xcss_source::FileId;
+use xcss_language_service::EditorLocation;
+use xcss_source::{FileId, Position};
 
 #[derive(Default)]
 pub struct Workspace {
@@ -41,8 +42,20 @@ pub fn uri(path: &Path) -> String {
         .expect("absolute file path")
         .to_string()
 }
-fn canonical(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+pub(crate) fn canonical(path: &Path) -> PathBuf {
+    // Deleted/renamed paths must keep the same keys as when they existed.
+    // On Windows canonicalize adds a verbatim prefix; a raw fallback would
+    // leave the old file and its open-document overlay in the workspace.
+    for ancestor in path.ancestors() {
+        if let Ok(base) = fs::canonicalize(ancestor) {
+            return if ancestor == path {
+                base
+            } else {
+                base.join(path.strip_prefix(ancestor).unwrap())
+            };
+        }
+    }
+    path.to_path_buf()
 }
 
 impl Workspace {
@@ -566,6 +579,94 @@ impl Workspace {
         }
         target(base.join(specifier))
     }
+    /// XCSS modules of the workspace snapshot, keyed by their engine file ids.
+    pub fn xcss_sources(&self) -> Vec<(FileId, String)> {
+        let mut current = self.files.clone();
+        current.extend(
+            self.overlays
+                .iter()
+                .filter(|(p, _)| p.extension().is_some_and(|e| e == "xcss"))
+                .map(|(p, t)| (p.clone(), t.clone())),
+        );
+        current
+            .into_iter()
+            .map(|(path, text)| (FileId(uri(&path)), text))
+            .collect()
+    }
+    /// TypeScript usages of a module CSS variable through its `cssVars` key,
+    /// such as `cssVars.gap` or `vars["gap"]`. Locations use URI file ids.
+    pub fn typescript_variable_usages(
+        &mut self,
+        xcss: &Path,
+        declaration: Position,
+        key: &str,
+    ) -> Vec<EditorLocation> {
+        if key.is_empty() {
+            return vec![];
+        }
+        let Some((snapshot, anchor)) = self.typescript_snapshot(xcss) else {
+            return vec![];
+        };
+        let relative = |p: &Path| {
+            p.strip_prefix(&anchor)
+                .ok()
+                .map(|p| FileId(p.to_string_lossy().replace('\\', "/")))
+        };
+        let Some(target) = relative(xcss) else {
+            return vec![];
+        };
+        let Some(cache) = self
+            .ts_projects
+            .values()
+            .find(|c| c.anchor == anchor && c.inputs.contains_key(xcss))
+        else {
+            return vec![];
+        };
+        let identifier = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let mut usages = vec![];
+        for (path, text) in &cache.inputs {
+            if !path
+                .extension()
+                .is_some_and(|e| ["ts", "tsx", "mts", "cts"].iter().any(|x| e == *x))
+                || path.components().any(|c| c.as_os_str() == "node_modules")
+                || !text.contains(".xcss")
+            {
+                continue;
+            }
+            let Some(id) = relative(path) else {
+                continue;
+            };
+            let source = xcss_source::SourceFile::new(id.clone(), 1, text.as_str());
+            for (offset, _) in text.match_indices(key) {
+                if text[..offset].chars().next_back().is_some_and(identifier)
+                    || text[offset + key.len()..]
+                        .chars()
+                        .next()
+                        .is_some_and(identifier)
+                {
+                    continue;
+                }
+                let Some(details) = source
+                    .byte_to_utf16(offset)
+                    .and_then(|position| snapshot.definition_details(&id, position))
+                else {
+                    continue;
+                };
+                if details
+                    .targets
+                    .iter()
+                    .any(|t| t.file == target && t.range.start == declaration)
+                {
+                    usages.push(EditorLocation {
+                        file: FileId(uri(path)),
+                        range: details.origin,
+                    });
+                }
+            }
+        }
+        usages.dedup();
+        usages
+    }
     pub fn snapshot(&mut self) -> ServiceSnapshot {
         let mut current = self.files.clone();
         current.extend(
@@ -641,6 +742,57 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn renaming_global_files_removes_old_paths_and_refreshes_warnings() {
+        let root =
+            std::env::temp_dir().join(format!("crossbreeze-global-rename-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let text = ":root { --theme: red; }";
+        let local = root.join("theme.xcss");
+        let global = root.join("theme.global.xcss");
+        fs::write(&local, text).unwrap();
+        let mut workspace = Workspace {
+            roots: vec![canonical(&root)],
+            ..Default::default()
+        };
+        workspace.refresh();
+        for (old, new, is_global) in [(&local, &global, true), (&global, &local, false)] {
+            let old_uri = uri(&canonical(old));
+            let old_path = path(&old_uri).unwrap();
+            workspace.overlays.insert(old_path.clone(), text.into());
+            assert_eq!(
+                workspace
+                    .snapshot()
+                    .plain_diagnostics(&FileId(old_uri.clone()))
+                    .iter()
+                    .any(|w| w.diagnostic.code == "XC-507"),
+                is_global
+            );
+            fs::rename(old, new).unwrap();
+            // A watcher deletion and didClose arrive after the old path stops existing.
+            let deleted = path(&old_uri).unwrap();
+            assert_eq!(deleted, old_path);
+            workspace.changed(&deleted);
+            workspace.overlays.remove(&deleted);
+            let new_path = path(&uri(new)).unwrap();
+            workspace.changed(&new_path);
+            workspace.overlays.insert(new_path.clone(), text.into());
+            let snapshot = workspace.snapshot();
+            assert!(!workspace.files.contains_key(&old_path));
+            assert!(!workspace.overlays.contains_key(&old_path));
+            assert_eq!(workspace.files.len(), 1);
+            assert_eq!(
+                snapshot
+                    .plain_diagnostics(&FileId(uri(&new_path)))
+                    .iter()
+                    .any(|w| w.diagnostic.code == "XC-507"),
+                !is_global
+            );
+        }
+        fs::remove_file(local).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
     #[test]
     fn referenced_project_loads_dist_declarations_and_tracks_overlays() {
         let root = std::env::temp_dir().join(format!("crossbreeze-dist-{}", std::process::id()));

@@ -138,9 +138,11 @@ fn source_path(file: &str, workspace_roots: &[PathBuf]) -> String {
         Some(path) => {
             let root = workspace_roots
                 .iter()
+                .map(|root| crate::workspace::canonical(root))
                 .filter(|root| path.starts_with(root))
                 .max_by_key(|root| root.components().count());
             let display = root
+                .as_ref()
                 .and_then(|root| path.strip_prefix(root).ok())
                 .unwrap_or(&path)
                 .to_string_lossy()
@@ -314,7 +316,13 @@ mod tests {
 
     #[test]
     fn source_paths_are_relative_only_inside_a_workspace_root() {
-        let parent = std::env::temp_dir().join("crossbreeze-hover-paths");
+        // TEMP may use an 8.3 alias on Windows; compare with the resolved path.
+        let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let parent = url::Url::from_file_path(temp)
+            .unwrap()
+            .to_file_path()
+            .unwrap()
+            .join("crossbreeze-hover-paths");
         let root = parent.join("app");
         let nested = root.join("packages/ui");
         let source = nested.join("src/theme tokens.xcss");

@@ -31,10 +31,16 @@ interface CrossBreezeLanguageServer : org.eclipse.lsp4j.services.LanguageServer 
     @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("crossbreeze/status")
     fun status(): CompletableFuture<String>
     @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("crossbreeze/navigation")
-    fun navigation(params: TextDocumentPositionParams): CompletableFuture<List<Location>>
+    fun navigation(params: TextDocumentPositionParams): CompletableFuture<XcssNavigationResult>
 }
 
-/** Use the usages UI for multiple navigation targets, including declarations. */
+/** `usages` when the caret is on a declaration, otherwise `declarations`. */
+data class XcssNavigationResult(val kind: String? = null, val locations: List<Location>? = null)
+
+/**
+ * Ctrl+click on a usage opens its declaration directly; on a declaration it opens the
+ * usages popup. Several declarations also use the usages UI.
+ */
 class XcssNavigationHandler : GotoDeclarationHandler {
     override fun getGotoDeclarationTargets(sourceElement: PsiElement?, offset: Int, editor: Editor): Array<PsiElement>? {
         val file = sourceElement?.containingFile ?: return null
@@ -67,7 +73,8 @@ class XcssNavigationHandler : GotoDeclarationHandler {
         catch (error: CancellationException) { throw error }
         catch (_: Exception) { return null }
         if (document.modificationStamp != stamp) return null
-        val targets = locations ?: return null
+        val declaration = locations?.kind == "usages"
+        val targets = locations?.locations ?: return null
         // Asset definitions point to the file itself; binary files have no PSI document.
         val asset = targets.singleOrNull()?.takeIf {
             it.range.start.line == 0 && it.range.start.character == 0 && it.range.end == it.range.start
@@ -91,17 +98,17 @@ class XcssNavigationHandler : GotoDeclarationHandler {
             if (end < start) return@mapNotNull null
             PsiUsage.textUsage(targetFile, TextRange(start, end))
         }
-        if (usages.isEmpty()) return if (virtualFile.extension == "xcss") emptyArray() else null
+        if (usages.isEmpty() && !declaration) return if (virtualFile.extension == "xcss") emptyArray() else null
         return arrayOf(object : FakePsiElement() {
             override fun getParent(): PsiElement = sourceElement
-            override fun getContainingFile(): PsiFile = usages.first().file
-            override fun getTextRange(): TextRange = usages.first().range
+            override fun getContainingFile(): PsiFile = usages.firstOrNull()?.file ?: file
+            override fun getTextRange(): TextRange = usages.firstOrNull()?.range ?: sourceElement.textRange
             override fun getTextOffset(): Int = textRange.startOffset
             override fun getName() = sourceElement.text
             override fun canNavigate() = true
             override fun canNavigateToSource() = true
             override fun navigate(requestFocus: Boolean) {
-                if (usages.size == 1) {
+                if (usages.size == 1 && !declaration) {
                     val usage = usages.single()
                     OpenFileDescriptor(file.project, usage.file.virtualFile, usage.range.startOffset).navigate(requestFocus)
                 } else {

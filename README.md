@@ -191,8 +191,12 @@ to edit that literal with the native picker. Edits preserve hex/RGB/HSL families
 named colors become hex. References and computed colors do not get editable
 swatches. Modern color spaces are not included yet.
 
-Ctrl-hover underlines resolved symbols; Ctrl+click and Go to Declaration navigate
-to their declarations.
+Ctrl-hover underlines resolved symbols. Ctrl+click on a usage of a function,
+injection, utility, constant, `@vars` variable, or global `:root` variable from a
+`*.global.xcss` file navigates straight to its declaration. Ctrl+click on the
+declaration itself opens the usages popup instead, across all XCSS modules;
+`@vars` variables also list TypeScript usages such as `cssVars.gap`. Modules that
+declare a custom property themselves shadow the global variable of the same name.
 
 ## Development
 

@@ -837,7 +837,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     let pos = position(&params["position"]);
                     match method {
-                        "textDocument/definition" | "crossbreeze/navigation" => {
+                        "crossbreeze/navigation" => {
+                            let asset=crossbreeze::assets::urls(&snapshot.css_values(&file)).into_iter().find(|asset|(asset.range.start.line,asset.range.start.character)<=(pos.line,pos.character) && (pos.line,pos.character)<(asset.range.end.line,asset.range.end.character));
+                            if let Some(asset)=asset {
+                                let targets=workspace.resolve_asset(&path,&asset.value).filter(|p|p.is_file()).map(|p|json!({"uri":workspace::uri(&p),"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}})).into_iter().collect::<Vec<_>>();
+                                return Ok(json!({"kind":"declarations","locations":targets}));
+                            }
+                            if typescript {
+                                return Ok(json!({"kind":"declarations","locations":snapshot.definition(&file,pos).iter().map(location).collect::<Vec<_>>()}));
+                            }
+                            let sources = if standalone {
+                                vec![(file.clone(), documents.get(uri).ok_or("Document is not open")?.text.clone())]
+                            } else {
+                                workspace.xcss_sources()
+                            };
+                            use crossbreeze::navigation::{Navigation, export_key, navigate};
+                            Ok(match navigate(&snapshot, &file, pos, &sources) {
+                                Navigation::Declarations(targets) => json!({"kind":"declarations","locations":targets.iter().map(location).collect::<Vec<_>>()}),
+                                Navigation::Usages { mut locations, variable } => {
+                                    if let Some((name, declaration)) = variable.filter(|_| !standalone) {
+                                        locations.extend(workspace.typescript_variable_usages(&path, declaration.range.start, &export_key(&name)));
+                                    }
+                                    json!({"kind":"usages","locations":locations.iter().map(location).collect::<Vec<_>>()})
+                                }
+                            })
+                        }
+                        "textDocument/definition" => {
                             let asset=crossbreeze::assets::urls(&snapshot.css_values(&file)).into_iter().find(|asset|(asset.range.start.line,asset.range.start.character)<=(pos.line,pos.character) && (pos.line,pos.character)<(asset.range.end.line,asset.range.end.character));
                             if let Some(asset)=asset {
                                 let targets=workspace.resolve_asset(&path,&asset.value).filter(|p|p.is_file()).map(|p|json!({"uri":workspace::uri(&p),"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}})).into_iter().collect::<Vec<_>>();
