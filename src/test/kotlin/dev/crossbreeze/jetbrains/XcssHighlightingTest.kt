@@ -5,6 +5,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class XcssHighlightingTest : BasePlatformTestCase() {
+    fun testImportantHighlightingAndRestart() {
+        val text = ".a { color: red!important; width: 1px ! IMPORTANT; content: '!important'; /* !important */ // !important\n x: !importantish; }"
+        val lexer = XcssLexer()
+        lexer.start(text)
+        val important = mutableListOf<String>()
+        while (lexer.tokenType != null) {
+            val restart = XcssLexer()
+            restart.start(text, lexer.tokenStart, text.length, lexer.state)
+            assertEquals(lexer.tokenType, restart.tokenType)
+            assertEquals(lexer.tokenEnd, restart.tokenEnd)
+            if (lexer.tokenType == XcssTokens.IMPORTANT) important.add(text.substring(lexer.tokenStart, lexer.tokenEnd))
+            lexer.advance()
+        }
+        assertEquals(listOf("!important", "! IMPORTANT"), important)
+        assertEquals(listOf(XcssColors.IMPORTANT), XcssSyntaxHighlighter().getTokenHighlights(XcssTokens.IMPORTANT).toList())
+        assertTrue(XcssColorSettingsPage().attributeDescriptors.any { it.key == XcssColors.IMPORTANT })
+    }
     fun testFileTypeAndFlatRecovery() {
         val file = myFixture.configureByText("test.xcss", ".a { @:paint(\ncolor: red; } .later { width: --size; }")
         assertEquals(XcssLanguage, file.language)
@@ -123,6 +140,6 @@ class XcssHighlightingTest : BasePlatformTestCase() {
             assertEquals(key, support.getTextAttributesKey(type, emptyList()))
         }
         assertEquals("XCSS.CLASS", XcssColors.CLASS.externalName)
-        assertEquals(XcssColors.semantic.size, XcssColorSettingsPage().attributeDescriptors.map { it.key }.toSet().size)
+        assertEquals(XcssColors.semantic.size + 1, XcssColorSettingsPage().attributeDescriptors.map { it.key }.toSet().size)
     }
 }

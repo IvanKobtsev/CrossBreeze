@@ -72,6 +72,23 @@ class XcssCompletionTest : BasePlatformTestCase() {
         assertEquals(0, requests)
     }
 
+    fun testImportantCompletionIsLocalAndReplacesSuffix() {
+        for (source in listOf(".a { color: red !<caret>; }", ".a { color: red !im<caret>portant; }", ".a { color: red ! im<caret>; }", ".a { --custom: var(--color) !<caret>; }")) {
+            assertEquals(listOf("important"), complete(source))
+            myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
+            myFixture.checkResult(source.replace("im<caret>portant", "important<caret>").replace("im<caret>", "important<caret>").replace("!<caret>", "!important<caret>"))
+        }
+        assertEquals(0, requests)
+    }
+
+    fun testImportantCompletionSkipsNonDeclarationContexts() {
+        for (source in listOf("/* !| */", "// !|\n", ".a { content: '!|'; }", ".a { color: red /* !| */; }",
+            ".a { width: calc(1px !|); }", "@raw { color: red !|; }", "@vars { --a: color = red !|; }",
+            ".a!| {}", ".a:hover!| {}", "@media (color: red !|) {}", ".a { color: !|; }", ".a { color: red !important !|; }")) {
+            assertNull(source, XcssCompletionContext.at(source.replace("|", ""), source.indexOf('|')))
+        }
+    }
+
     fun testNestedAtRuleAndMidWordReplacement() {
         complete("@media screen { @supp<caret>orts (display: grid) {} }")
         myFixture.lookup.currentItem = myFixture.lookupElements!!.first { it.lookupString == "supports" }

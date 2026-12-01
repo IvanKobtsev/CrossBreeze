@@ -12,6 +12,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.tree.IElementType
 
 object XcssColors {
+    val IMPORTANT = TextAttributesKey.createTextAttributesKey("XCSS.IMPORTANT", Colors.KEYWORD)
     val FUNCTION = TextAttributesKey.createTextAttributesKey("XCSS.INJECTION", Colors.FUNCTION_DECLARATION)
     val CSS_FUNCTION = TextAttributesKey.createTextAttributesKey("XCSS.CSS_FUNCTION", Colors.FUNCTION_CALL)
     val CSS_KEYWORD = TextAttributesKey.createTextAttributesKey("XCSS.CSS_KEYWORD", Colors.KEYWORD)
@@ -60,6 +61,7 @@ class XcssSyntaxHighlighter : SyntaxHighlighterBase() {
         XcssTokens.STRING -> Colors.STRING
         XcssTokens.NUMBER -> Colors.NUMBER
         XcssTokens.KEYWORD -> Colors.KEYWORD
+        XcssTokens.IMPORTANT -> XcssColors.IMPORTANT
         XcssTokens.VARIABLE -> XcssColors.VARIABLE
         XcssTokens.PARAMETER -> XcssColors.PARAMETER
         XcssTokens.PROPERTY -> XcssColors.PROPERTY
@@ -88,13 +90,14 @@ class XcssColorSettingsPage : ColorSettingsPage {
         }
         .example { position: <cssKeyword>relative</cssKeyword>; cursor: <cssKeyword>pointer</cssKeyword>;
           background: <cssFunction>linear-gradient</cssFunction>(<cssColor>red</cssColor>, <cssColor>#fff</cssColor>);
-          transform: <cssFunction>translateY</cssFunction>(-25.5px); }
+          transform: <cssFunction>translateY</cssFunction>(-25.5px) <important>!important</important>; }
         @keyframes <enumMember>spin</enumMember> { to { opacity: 1; } }
 
         import { <xcssImport>styles</xcssImport>, <xcssImport>cssVars</xcssImport> } from "./theme.xcss";
         styles.<xcssClassMember>button</xcssClassMember>; cssVars.<xcssProvidedVariable>buttonWidth</xcssProvidedVariable>;
     """.trimIndent()
-    override fun getAdditionalHighlightingTagToDescriptorMap() = XcssColors.semantic
-    override fun getAttributeDescriptors() = XcssColors.semantic.map { (name, key) -> AttributesDescriptor(XcssColors.displayNames.getValue(name), key) }.toTypedArray()
+    override fun getAdditionalHighlightingTagToDescriptorMap() = XcssColors.semantic + ("important" to XcssColors.IMPORTANT)
+    override fun getAttributeDescriptors() = (XcssColors.semantic.map { (name, key) -> AttributesDescriptor(XcssColors.displayNames.getValue(name), key) } +
+        AttributesDescriptor("CSS values//!important", XcssColors.IMPORTANT)).toTypedArray()
     override fun getColorDescriptors() = ColorDescriptor.EMPTY_ARRAY
 }

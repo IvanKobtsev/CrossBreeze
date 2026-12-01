@@ -11,6 +11,7 @@ object XcssTokens {
     val STRING = IElementType("STRING", XcssLanguage)
     val NUMBER = IElementType("NUMBER", XcssLanguage)
     val KEYWORD = IElementType("KEYWORD", XcssLanguage)
+    val IMPORTANT = IElementType("IMPORTANT", XcssLanguage)
     val IDENTIFIER = IElementType("IDENTIFIER", XcssLanguage)
     val VARIABLE = IElementType("VARIABLE", XcssLanguage)
     val PARAMETER = IElementType("PARAMETER", XcssLanguage)
@@ -82,6 +83,16 @@ class XcssLexer : LexerBase() {
         }
         val first = peek()
         if (first.isWhitespace()) { while (cursor < end && peek().isWhitespace()) cursor++; type = TokenType.WHITE_SPACE; return }
+        if (first == '!') {
+            var word = cursor + 1
+            while (word < end && buffer[word].isWhitespace()) word++
+            val finish = word + "important".length
+            if (finish <= end && buffer.subSequence(word, finish).toString().equals("important", ignoreCase = true) &&
+                (finish == end || !name(buffer[finish]) && buffer[finish] != '\\')) {
+                cursor = finish
+                type = XcssTokens.IMPORTANT; return
+            }
+        }
         fun digit(offset: Int = 0) = peek(offset) in '0'..'9'
         val signed = (first == '+' || first == '-') && (digit(1) || peek(1) == '.' && digit(2))
         if (digit() || first == '.' && digit(1) || signed) {

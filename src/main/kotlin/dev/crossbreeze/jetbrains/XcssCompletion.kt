@@ -14,14 +14,52 @@ import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.CompletionItemKind
 import java.util.concurrent.CancellationException
 
-internal enum class XcssCompletionKind { AT_RULE, CALLABLE, REFERENCE, TYPESCRIPT_MEMBER }
+internal enum class XcssCompletionKind { AT_RULE, CALLABLE, REFERENCE, TYPESCRIPT_MEMBER, IMPORTANT }
 
 internal data class XcssCompletionContext(val start: Int, val prefix: String, val kind: XcssCompletionKind) {
     companion object {
         private fun name(c: Char) = c.isLetterOrDigit() || c == '_' || c == '-' || c == '.' || c.code >= 128
 
         fun at(text: CharSequence, offset: Int): XcssCompletionContext? =
-            atRuleOrCallable(text, offset) ?: reference(text, offset)
+            important(text, offset) ?: atRuleOrCallable(text, offset) ?: reference(text, offset)
+
+        private fun important(text: CharSequence, offset: Int): XcssCompletionContext? {
+            if (offset !in 0..text.length) return null
+            var start = offset
+            while (start > 0 && name(text[start - 1])) start--
+            var bang = start - 1
+            while (bang >= 0 && text[bang].isWhitespace()) bang--
+            if (bang < 0 || text[bang] != '!') return null
+            val lexer = XcssLexer()
+            lexer.start(text)
+            val opaque = mutableListOf<Boolean>()
+            val declaration = mutableListOf<Pair<com.intellij.psi.tree.IElementType, String>>()
+            var pendingOpaque = false
+            var depth = 0
+            while (lexer.tokenType != null) {
+                val type = lexer.tokenType!!
+                val token = text.subSequence(lexer.tokenStart, lexer.tokenEnd).toString()
+                if (lexer.tokenStart <= bang && bang < lexer.tokenEnd &&
+                    type in listOf(XcssTokens.STRING, XcssTokens.COMMENT, XcssTokens.LINE_COMMENT)) return null
+                if (lexer.tokenStart >= bang) break
+                if (type !in listOf(com.intellij.psi.TokenType.WHITE_SPACE, XcssTokens.COMMENT, XcssTokens.LINE_COMMENT)) {
+                    when (token) {
+                        "@raw", "@vars" -> pendingOpaque = true
+                        "{" -> { opaque.add(pendingOpaque || opaque.lastOrNull() == true); pendingOpaque = false; declaration.clear(); depth = 0 }
+                        "}" -> { if (opaque.isNotEmpty()) opaque.removeAt(opaque.lastIndex); declaration.clear(); depth = 0 }
+                        ";" -> { declaration.clear(); pendingOpaque = false }
+                        "(", "[" -> { depth++; declaration.add(type to token) }
+                        ")", "]" -> { depth--; declaration.add(type to token) }
+                        else -> declaration.add(type to token)
+                    }
+                }
+                lexer.advance()
+            }
+            if (opaque.isEmpty() || opaque.last() || depth != 0 || declaration.size < 3 ||
+                declaration[0].first !in listOf(XcssTokens.PROPERTY, XcssTokens.VARIABLE) || declaration[1].second != ":" ||
+                declaration.any { it.first == XcssTokens.IMPORTANT || it.second == "!" }) return null
+            return XcssCompletionContext(start, text.subSequence(start, offset).toString(), XcssCompletionKind.IMPORTANT)
+        }
 
         private fun atRuleOrCallable(text: CharSequence, offset: Int): XcssCompletionContext? {
             if (offset !in 0..text.length) return null
@@ -180,10 +218,11 @@ class XcssCompletionContributor : CompletionContributor() {
                 val completion = XcssCompletionContext.at(editor.document.charsSequence, parameters.offset) ?: return
                 if (!parameters.originalFile.project.getService(CrossBreezeSettings::class.java).state.enabled) return
                 val document = editor.document
-                val items = if (completion.kind == XcssCompletionKind.AT_RULE) {
+                val items = if (completion.kind in listOf(XcssCompletionKind.AT_RULE, XcssCompletionKind.IMPORTANT)) {
                     var end = parameters.offset
                     while (end < document.textLength && (document.charsSequence[end].isLetterOrDigit() || document.charsSequence[end] in "_-." || document.charsSequence[end].code >= 128)) end++
-                    XcssAtRules.names.map { name -> XcssCompletionCandidate(name, null, completion.start, end, name) }
+                    val names = if (completion.kind == XcssCompletionKind.IMPORTANT) listOf("important") else XcssAtRules.names
+                    names.map { name -> XcssCompletionCandidate(name, null, completion.start, end, name) }
                 } else parameters.originalFile.project.service<XcssCompletionSource>().candidates(parameters)
                 addXcssCompletionItems(parameters, result, completion, items)
             }
@@ -192,7 +231,7 @@ class XcssCompletionContributor : CompletionContributor() {
 
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun invokeAutoPopup(position: com.intellij.psi.PsiElement, typeChar: Char): Boolean {
-        if (typeChar in "@:.$") return true
+        if (typeChar in "@:.$!") return true
         if (typeChar == '-' || typeChar == '(') {
             val editor = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(position.project).selectedTextEditor
             if (editor != null && XcssCompletionContext.at(editor.document.charsSequence, editor.caretModel.offset)?.kind == XcssCompletionKind.REFERENCE) return true
