@@ -27,9 +27,9 @@ class TsxCssVarsCompletionIntegrationTest : BasePlatformTestCase() {
         val settings = project.service<CrossBreezeSettings>()
         settings.state.enabled = false
         myFixture.tempDirFixture.createFile("tsconfig.json", """{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","jsx":"preserve"},"files":["component.tsx","xcss-env.d.ts"]}""")
-        myFixture.tempDirFixture.createFile("xcss-env.d.ts", """declare module '*.xcss' { export const cssVars: Readonly<Record<string, string>>; }""")
+        myFixture.tempDirFixture.createFile("xcss-env.d.ts", """declare module '*.xcss' { const styles: Record<string, string>; export default styles; }""")
         myFixture.tempDirFixture.createFile("theme.xcss", "@vars { --gap = 1px; --grid-columns = 2; --equal-grid-columns = 3; }")
-        val marked = "import { cssVars } from './theme.xcss';\n/* 😀 */ const view = <div xVars={{ [cssVars.<caret>oldSuffix]: '2px' }} />;"
+        val marked = "import styles from './theme.xcss';\n/* 😀 */ const view = <div xVars={{ <caret>oldSuffix: '2px' }} />;"
         val script = myFixture.tempDirFixture.createFile("component.tsx", marked.replace("<caret>", ""))
         if (!ProjectFileIndex.getInstance(project).isInContent(script)) PsiTestUtil.addContentRoot(module, script.parent)
         val native = project.service<XcssCompletionSource>()
@@ -59,7 +59,7 @@ class TsxCssVarsCompletionIntegrationTest : BasePlatformTestCase() {
             assertEquals(1, requests)
             assertEquals(listOf("equalGridColumns"), myFixture.lookupElementStrings)
             myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
-            myFixture.checkResult(marked.replace("<caret>oldSuffix", "equalGridColumns<caret>"))
+            assertEquals(marked.replace("<caret>oldSuffix", "equalGridColumns"), myFixture.editor.document.text)
         } finally {
             settings.state.enabled = false
             manager.stopClients(CrossBreezeLspIntegrationProvider::class.java)

@@ -1,36 +1,26 @@
 package dev.crossbreeze.jetbrains
 
 import com.intellij.codeInsight.completion.*
-import com.intellij.lang.ecmascript6.psi.ES6ImportSpecifier
-import com.intellij.lang.ecmascript6.psi.ES6ImportSpecifierAlias
-import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.openapi.components.service
 import com.intellij.patterns.PlatformPatterns.psiElement
-import com.intellij.psi.util.PsiTreeUtil
 
 internal object TsxCssVarsCompletionContext {
     fun at(parameters: CompletionParameters): XcssCompletionContext? {
         if (parameters.originalFile.virtualFile?.extension != "tsx") return null
-        val access = PsiTreeUtil.getParentOfType(parameters.position, JSReferenceExpression::class.java, false) ?: return null
-        val receiver = access.qualifier as? JSReferenceExpression ?: return null
-        if (receiver.qualifier != null) return null
-        val target = receiver.resolve()
-        val specifier = when (target) {
-            is ES6ImportSpecifier -> target
-            is ES6ImportSpecifierAlias -> target.findSpecifierElement() as? ES6ImportSpecifier
-            else -> null
-        } ?: return null
-        val declaration = specifier.declaration ?: return null
-        if (specifier.referenceName != "cssVars" || !declaration.fromClause?.referenceText.orEmpty().trim('\'', '"').endsWith(".xcss")) return null
         val text = parameters.editor.document.charsSequence
+        // The server resolves the connected default import and supplies only valid aliases.
+        if (!Regex("""import\s+[A-Za-z_$][\w$]*\s*(?:,\s*\{[^}]*}\s*)?from\s*["'][^"']+\.xcss["']""")
+                .containsMatchIn(text)) return null
         var start = parameters.offset
         while (start > 0 && (text[start - 1].isLetterOrDigit() || text[start - 1] in "_$" || text[start - 1].code >= 128)) start--
-        if (start < receiver.textRange.endOffset) return null
+        val prefix = text.subSequence(0, start)
+        if (!Regex("""<\w+\b[^<>]*\bxVars\s*=\s*\{\{(?:\s*\w+\s*:\s*[^{}]*,)*\s*$""")
+                .containsMatchIn(prefix)) return null
         return XcssCompletionContext(start, text.subSequence(start, parameters.offset).toString(), XcssCompletionKind.TYPESCRIPT_MEMBER)
     }
 }
 
-/** Import resolution keeps ordinary TypeScript members on the IDE's completion path. */
+/** Supplement native completion only at direct xVars keys. */
 class TsxCssVarsCompletionContributor : CompletionContributor() {
     init {
         extend(CompletionType.BASIC, psiElement(), object : CompletionProvider<CompletionParameters>() {
@@ -39,7 +29,11 @@ class TsxCssVarsCompletionContributor : CompletionContributor() {
                 val completion = TsxCssVarsCompletionContext.at(parameters) ?: return
                 val items = parameters.originalFile.project.service<XcssCompletionSource>().candidates(parameters)
                 if (items.isEmpty()) return
-                addXcssCompletionItems(parameters, result, completion, items)
+                val text = parameters.editor.document.charsSequence
+                var end = parameters.offset
+                while (end < text.length && (text[end].isLetterOrDigit() || text[end] in "_$" || text[end].code >= 128)) end++
+                // At the start of an existing key the engine can return an empty insertion range.
+                addXcssCompletionItems(parameters, result, completion, items.map { it.copy(end = maxOf(it.end, end)) })
             }
         })
     }

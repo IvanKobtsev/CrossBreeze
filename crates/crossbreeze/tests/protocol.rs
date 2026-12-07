@@ -293,7 +293,7 @@ fn variable_and_lexical_completion_preserves_kinds_edits_and_scope() {
         ),
         (".b { width: var(|, red); }", "--gap", 6, "", "--gap"),
         (
-            ".b { /* 😀 */ width: var(ab|suffix, red); }",
+            ".b { /* 😀 */ color: var(ab|suffix, red); }",
             "--a+b",
             6,
             "absuffix",
@@ -429,32 +429,32 @@ fn tsx_xvars_completion_returns_export_keys_for_resolved_imports() {
     );
     for (index, (import, context, original, expected)) in [
         (
-            "cssVars",
-            "const view = <div xVars={{ [cssVars.|]: '2px' }} />;",
+            "styles",
+            "const view = <div xVars={{ |: '2px' }} />;",
             "",
             true,
         ),
         (
-            "cssVars",
-            "/* 😀 */ const view = <div xVars={{ [cssVars.eg|c]: '2px' }} />;",
+            "styles",
+            "/* 😀 */ const view = <div xVars={{ eg|c: '2px' }} />;",
             "egc",
             true,
         ),
         (
-            "cssVars as vars",
-            "const view = <div xVars={{ [vars.zz|suffix]: '2px' }} />;",
+            "theme",
+            "const view = <div xVars={{ zz|suffix: '2px' }} />;",
             "zzsuffix",
             true,
         ),
         (
-            "cssVars",
-            "function view(cssVars: any) { return <div xVars={{ [cssVars.|]: '2px' }} />; }",
+            "styles",
+            "function view() { return <Custom xVars={{ |: '2px' }} />; }",
             "",
             false,
         ),
         (
-            "cssVars",
-            "const ordinary = {}; const view = <div xVars={{ [ordinary.|]: '2px' }} />;",
+            "styles",
+            "const ordinary = {}; const view = <div xVars={{ gap: ordinary.| }} />;",
             "",
             false,
         ),
@@ -462,7 +462,7 @@ fn tsx_xvars_completion_returns_export_keys_for_resolved_imports() {
     .into_iter()
     .enumerate()
     {
-        let marked = format!("import {{ {import} }} from './theme.xcss';\n{context}");
+        let marked = format!("import {import} from './theme.xcss';\n{context}");
         let cursor = marked.find('|').unwrap();
         let text = marked.replacen('|', "", 1);
         if index == 0 {
@@ -739,7 +739,7 @@ fn click_navigation_opens_usages_from_declarations_and_declarations_from_usages(
         ("shadow.xcss", ".s { --brand: green; color: --brand; }"),
         (
             "app.tsx",
-            "import { cssVars } from './lib.xcss';\nconst view = <div xVars={{ [cssVars.gap]: '2px' }} />;",
+            "import styles from './lib.xcss';\nconst view = <div xVars={{ gap: '2px' }} />;",
         ),
     ];
     for (name, text) in files {
@@ -823,7 +823,7 @@ fn click_navigation_opens_usages_from_declarations_and_declarations_from_usages(
         declarations(vec![at("lib.xcss", "$base =", 0)])
     );
     // @vars variables include TypeScript cssVars usages.
-    let (_, line, character) = at("app.tsx", "cssVars.gap", 0);
+    let (_, line, character) = at("app.tsx", "gap:", 0);
     let ts_usage = navigate("lib.xcss", "--gap =", 3).1;
     assert_eq!(ts_usage.len(), 2, "{ts_usage:?}");
     assert!(

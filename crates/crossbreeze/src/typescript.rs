@@ -27,6 +27,11 @@ pub fn import_tokens(text: &str) -> Vec<SemanticToken> {
         let Some(clause) = import.import_clause() else {
             continue;
         };
+        if let Some(name) = clause.as_import_clause().name()
+            && let Some(symbol) = file.locals().and_then(|locals| (*locals).get(name.text()))
+        {
+            symbols.push(symbol);
+        }
         let Some(bindings) = clause.as_import_clause().named_bindings else {
             continue;
         };
@@ -35,7 +40,7 @@ pub fn import_tokens(text: &str) -> Vec<SemanticToken> {
         }
         for item in bindings.as_named_imports().elements.nodes() {
             let specifier = item.as_import_specifier();
-            if ["styles", "cssVars"]
+            if ["xConstants", "Variants"]
                 .contains(&specifier.property_name().unwrap_or(specifier.name()).text())
                 && let Some(symbol) = file
                     .locals()
@@ -111,12 +116,12 @@ mod tests {
     use super::*;
     #[test]
     fn imports_and_uses_highlight_but_shadowed_names_and_properties_do_not() {
-        let text = "import { styles as s, cssVars } from './a.xcss'; s.button; cssVars.size; function local(s: any) { s.button; } const obj = { s: 1 }; obj.s;";
+        let text = "import s, { xConstants as constants } from './a.xcss'; s.button; constants.size; function local(s: any) { s.button; } const obj = { s: 1 }; obj.s;";
         let tokens = import_tokens(text);
         let highlighted: Vec<_> = tokens
             .iter()
             .map(|t| &text[t.character..t.character + t.length])
             .collect();
-        assert_eq!(highlighted, vec!["s", "cssVars", "s", "cssVars"]);
+        assert_eq!(highlighted, vec!["s", "constants", "s", "constants"]);
     }
 }

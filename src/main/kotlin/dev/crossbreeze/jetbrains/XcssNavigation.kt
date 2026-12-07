@@ -50,14 +50,16 @@ class XcssNavigationHandler : GotoDeclarationHandler {
         // Native JS/TS references must keep WebStorm's navigation and hover target.
         // In particular, do not pay for a server round trip on React imports.
         if (virtualFile.extension != "xcss") {
-            val imports = Regex("""import\s*\{([^}]+)}\s*from\s*["'][^"']+\.xcss["']""")
+            val imports = Regex("""import\s+(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\{([^}]+)})?\s*from\s*["'][^"']+\.xcss["']""")
                 .findAll(file.text).flatMap { match ->
-                    match.groupValues[1].split(',').asSequence().map { it.trim().split(Regex("\\s+as\\s+" )).last().trim() }
+                    sequenceOf(match.groupValues[1]) + match.groupValues[2].split(',').asSequence()
+                        .map { it.trim().removePrefix("type ").split(Regex("\\s+as\\s+" )).last().trim() }
                 }.toSet()
             val prefix = editor.document.charsSequence.subSequence(0, offset).toString()
             val root = Regex("""([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]*)*$""").find(prefix)?.groupValues?.get(1)
             val word = sourceElement.text
-            if (root !in imports && word !in imports) return null
+            val variableKey = Regex("""xVars\s*=\s*\{\{[^}]*$""").containsMatchIn(prefix)
+            if (root !in imports && word !in imports && !variableKey) return null
         }
         val client = LspClientManager.getInstance(file.project).getClients(CrossBreezeLspIntegrationProvider::class.java)
             .firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(virtualFile) } ?: return null

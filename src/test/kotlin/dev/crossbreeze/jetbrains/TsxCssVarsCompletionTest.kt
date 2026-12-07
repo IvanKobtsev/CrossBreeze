@@ -8,7 +8,7 @@ import org.eclipse.lsp4j.CompletionItemKind
 
 class TsxCssVarsCompletionTest : BasePlatformTestCase() {
     private var requests = 0
-    private val imports = "import { cssVars } from './theme.xcss';\n"
+    private val imports = "import styles from './theme.xcss';\n"
 
     override fun setUp() {
         super.setUp()
@@ -35,31 +35,32 @@ class TsxCssVarsCompletionTest : BasePlatformTestCase() {
         return myFixture.completeBasic()?.map { it.lookupString }.orEmpty()
     }
 
-    fun testXVarsComputedKeyUsesFuzzyRanking() {
-        val names = complete(imports + "const view = <div xVars={{ [cssVars.Grid<caret>]: '2px' }} />;")
+    fun testXVarsKeyUsesFuzzyRanking() {
+        val names = complete(imports + "const view = <div xVars={{ Grid<caret>: '2px' }} />;")
         assertEquals(1, requests)
         assertEquals(listOf("grid", "gridColumns", "equalGridColumns"), names)
     }
 
-    fun testEmptyMemberFiltersLocallyAndReplacesSuffix() {
-        complete(imports + "const view = <div xVars={{ [cssVars.<caret>oldName]: '2px' }} />;")
+    fun testEmptyKeyFiltersLocallyAndReplacesSuffix() {
+        complete(imports + "const view = <div xVars={{ <caret>oldName: '2px' }} />;")
         assertEquals(1, requests)
         myFixture.type("egc")
         assertEquals(1, requests)
         assertEquals(listOf("equalGridColumns"), myFixture.lookupElementStrings)
         myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
-        myFixture.checkResult(imports + "const view = <div xVars={{ [cssVars.equalGridColumns<caret>]: '2px' }} />;")
+        myFixture.checkResult(imports + "const view = <div xVars={{ equalGridColumns<caret>: '2px' }} />;")
     }
 
     fun testAliasedImportAndUnicodeBeforeMember() {
-        val source = "import { cssVars as vars } from './theme.xcss';\n/* 😀 */ const view = <div xVars={{ [vars.eg<caret>c]: '2px', color: 'red' }} />;"
+        val source = "import theme from './theme.xcss';\n/* 😀 */ const view = <div xVars={{ eg<caret>c: '2px', color: 'red' }} />;"
         assertEquals(listOf("equalGridColumns"), complete(source))
         myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
         myFixture.checkResult(source.replace("eg<caret>c", "equalGridColumns<caret>"))
     }
 
-    fun testCssVarsMemberOutsideJsxUsesSameLookup() {
-        assertEquals(listOf("equalGridColumns"), complete(imports + "const key = cssVars.egc<caret>;"))
+    fun testMemberOutsideJsxKeepsNativeCompletion() {
+        complete(imports + "const key = styles.egc<caret>;")
+        assertEquals(0, requests)
     }
 
     fun testOtherReceiversAndShadowedImportsKeepNativeCompletion() {
@@ -79,7 +80,7 @@ class TsxCssVarsCompletionTest : BasePlatformTestCase() {
     }
 
     fun testDisabledPluginDoesNotRequestCandidates() {
-        complete(imports + "const view = <div xVars={{ [cssVars.<caret>]: '2px' }} />;", enabled = false)
+        complete(imports + "const view = <div xVars={{ <caret>: '2px' }} />;", enabled = false)
         assertEquals(0, requests)
     }
 }

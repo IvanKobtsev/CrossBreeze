@@ -56,7 +56,7 @@ class CrossFigmaConfigurationTest : BasePlatformTestCase() {
             assertEquals("new-tokens", XcssConfigFiles.read(config).json.getAsJsonObject("cross-figma")["output"].asString)
             Files.writeString(config, """{"external":true}""")
             controls.filterIsInstance<JTextField>().single().text = "overwrite"
-            descendants(panel.component).filterIsInstance<JButton>().single { it.text == "Update XCSS" }.doClick()
+            descendants(panel.component).filterIsInstance<JButton>().single { it.text == "Generate XCSS" }.doClick()
             assertEquals("""{"external":true}""", Files.readString(config))
         } finally {
             panel.dispose(); state.loadState(old)

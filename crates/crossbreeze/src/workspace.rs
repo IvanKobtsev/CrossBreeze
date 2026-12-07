@@ -815,7 +815,7 @@ mod tests {
             "@vars { --width = 12px; } .button {}",
         )
         .unwrap();
-        let source = "import {cssVars,styles} from './theme.xcss'; import {deg,px} from 'units'; const el = <div xClass={styles.button} xVars={{[cssVars.width]:deg(23)}}/>;";
+        let source = "import styles from './theme.xcss'; import {deg,px} from 'units'; const el = <div xClass={styles.button} xVars={{width:deg(23)}}/>;";
         fs::write(root.join("src/app.tsx"), source).unwrap();
         let root = canonical(&root);
         let file = root.join("src/app.tsx");
@@ -978,7 +978,7 @@ mod tests {
         fs::write(root.join("a.xcss"), ".button {}").unwrap();
         let root = canonical(&root);
         let source = root.join("app.ts");
-        let text = "import { styles } from './a.xcss'; const button = styles.button;";
+        let text = "import styles from './a.xcss'; const button = styles.button;";
         let mut workspace = Workspace {
             roots: vec![root.clone()],
             ..Default::default()

@@ -36,12 +36,12 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
         val unusedParameter = myFixture.tempDirFixture.createFile("unused-parameter.xcss", "@function size(\$unused: length): length => 1px;")
         myFixture.tempDirFixture.createFile("xcss-env.d.ts", """
             declare module '*.xcss' {
-                export const styles: Record<string, string>;
-                export const cssVars: Readonly<Record<string, string>>;
+                const styles: Record<string, string>;
+                export default styles;
             }
         """.trimIndent())
-        val config = myFixture.tempDirFixture.createFile("tsconfig.json", """{"files":["app.ts","xcss-env.d.ts"]}""")
-        val script = myFixture.tempDirFixture.createFile("app.ts", "import { styles, cssVars } from './theme.xcss'; styles.missing;")
+        val config = myFixture.tempDirFixture.createFile("tsconfig.json", """{"files":["app.tsx","xcss-env.d.ts"]}""")
+        val script = myFixture.tempDirFixture.createFile("app.tsx", "import styles from './theme.xcss'; styles.missing;")
         if (!ProjectFileIndex.getInstance(project).isInContent(script)) PsiTestUtil.addContentRoot(module, script.parent)
 
         val manager = LspClientManager.getInstance(project)
@@ -65,7 +65,7 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
                 Example(unusedVariable, "XC-511", "--unused", "@vars { --unused = 1px; }\n.a { width: --unused; }", HighlightSeverity.WARNING, true),
                 Example(unusedConstant, "XC-512", "\$unused", "\$unused = 1px;\n.a { width: \$unused; }", HighlightSeverity.WARNING, true),
                 Example(unusedParameter, "XC-513", "\$unused", "@function size(\$unused: length): length => \$unused;", HighlightSeverity.WARNING, true),
-                Example(script, "XC-001", "missing", "import { styles, cssVars } from './theme.xcss'; styles.valid; cssVars.buttonWidth;"),
+                Example(script, "XC-001", "missing", "import styles from './theme.xcss'; styles.valid; <div xVars={{ buttonWidth: '12px' }} />;"),
             )) {
                 // Prepare the fixture before the real editor publishes its document version.
                 myFixture.configureFromExistingVirtualFile(file)
@@ -103,7 +103,7 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
             }
             val editor = myFixture.editor
             val expectedTokens = mapOf(
-                XcssColors.TS_IMPORT to setOf("styles", "cssVars"),
+                XcssColors.TS_IMPORT to setOf("styles"),
                 XcssColors.TS_CLASS_MEMBER to setOf("valid"),
                 XcssColors.TS_PROVIDED_VARIABLE to setOf("buttonWidth"),
             )
@@ -113,12 +113,12 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
                     highlights.filter { it.forcedTextAttributesKey == key }
                         .map { editor.document.text.substring(it.startOffset, it.endOffset) }.toSet() == tokens
                 } && highlights.filter { it.forcedTextAttributesKey == XcssColors.TS_IMPORT }
-                    .map { it.startOffset }.toSet() == Regex("\\b(styles|cssVars)\\b").findAll(editor.document.text)
+                    .map { it.startOffset }.toSet() == Regex("\\bstyles\\b").findAll(editor.document.text)
                     .map { it.range.first }.toSet()
             }, 10)
             editor.caretModel.moveToOffset(editor.document.text.indexOf("styles") + 2)
             myFixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION)
-            PlatformTestUtil.waitWithEventsDispatching("Go to Declaration did not open the stylesheet for the named import", {
+            PlatformTestUtil.waitWithEventsDispatching("Go to Declaration did not open the stylesheet for the default import", {
                 editors.selectedFiles.firstOrNull() == stylesheet && editors.selectedTextEditor?.caretModel?.offset == 0
             }, 10)
         } finally {

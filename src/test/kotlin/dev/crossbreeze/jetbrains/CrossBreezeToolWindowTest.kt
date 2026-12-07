@@ -19,6 +19,46 @@ import javax.swing.JToggleButton
 import javax.swing.JTextArea
 
 class CrossBreezeToolWindowTest : BasePlatformTestCase() {
+    fun testGenerationUsesBaselineInSelectedOutputInsteadOfFilesOrWorkspaceHistory() {
+        val root = Files.createTempDirectory("crossbreeze-generation-test")
+        val state = project.service<CrossBreezeImportState>()
+        val previous = state.state
+        state.loadState(CrossBreezeImportState.Data().apply {
+            target = root.toString()
+            generated.add(target)
+            snapshots[target] = """{"format":"crossfigma.snapshot","version":1,"collections":[],"variables":[],"styles":{"text":[],"paint":[],"effect":[],"grid":[]}}"""
+        })
+        Files.writeString(root.resolve("xcss.config.json"), """{"cross-figma":{"output":"tokens"}}""")
+        val tokens = Files.createDirectories(root.resolve("tokens"))
+        Files.writeString(tokens.resolve("existing.xcss"), ".button { color: red; }")
+        val baseline = Files.createDirectories(root.resolve("with-baseline"))
+        Files.writeString(baseline.resolve(".cross-figma.json"), """{"version":1,"names":{}}""")
+        val panel = CrossBreezeImportPanel(project, Path.of("."))
+        try {
+            val output = descendants(panel.component).filterIsInstance<JTextField>().single()
+            val generate = descendants(panel.component).filterIsInstance<AbstractButton>().single { it.text == "Generate XCSS" }
+            assertEquals("import", crossFigmaGenerationCommand(tokens))
+            assertTrue(generate.isEnabled)
+
+            // A baseline selects update even if no generated stylesheets remain.
+            output.text = "with-baseline"
+            assertEquals("update", crossFigmaGenerationCommand(baseline))
+            assertEquals("Update XCSS", generate.text)
+
+            // Switching output must not inherit the previous directory's baseline.
+            output.text = "new-output"
+            assertEquals("import", crossFigmaGenerationCommand(root.resolve("new-output")))
+            assertEquals("Generate XCSS", generate.text)
+            output.text = "tokens"
+            assertEquals("Generate XCSS", generate.text)
+            assertEquals(".button { color: red; }", Files.readString(tokens.resolve("existing.xcss")))
+        } finally {
+            Disposer.dispose(panel)
+            state.loadState(previous)
+            Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
+    }
+
     fun testContentCreationWithoutPluginDescriptorCallback() {
         val manager = ContentFactory.getInstance().createContentManager(false, project)
         com.intellij.openapi.util.Disposer.register(testRootDisposable, manager)

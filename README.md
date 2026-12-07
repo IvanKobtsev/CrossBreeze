@@ -79,15 +79,15 @@ calculated by XCSS's selector API; editor specificity hints and warnings are not
 enabled in this release.
 
 Ctrl/Cmd-click and **Go to Declaration** follow `styles.button`
-to all its selectors, `cssVars.buttonWidth` to its variable declaration,
+to all its selectors, an `xVars={{ buttonWidth: ... }}` key to its variable declaration,
 `Variants<"Button">` to the group name, and a typed value such
 as `variant="primary"` to its member in the `@variants` list. **Show Usages**
 works from those references and their stylesheet declarations. Variant members
 have separate usages for each group, even when they use the same class.
 
-Import the named exports with `import { styles, cssVars, type Variants } from "./button.xcss"`.
-Ctrl/Cmd-click on `styles` opens the stylesheet, on `cssVars` opens its
-`@vars` blocks, and on `Variants` opens its group declarations. WebStorm
+Import styles with `import styles, { type Variants } from "./button.xcss"`.
+Ctrl/Cmd-click on `styles` opens the stylesheet and on `Variants` opens its
+group declarations. WebStorm
 shows a chooser when there are several destinations. Set colors for XCSS
 imports, class names, and exported variable names under **Editor → Color
 Scheme → XCSS → TypeScript**.
@@ -107,14 +107,13 @@ The same fuzzy lookup suggests CSS variables after `--` and in the first argumen
 of `var(...)`, and constants and callable parameters after `$`. XCSS determines
 visibility, lexical scope, and declaration order. Accepting a suggestion replaces
 the reference, including any existing suffix, and preserves surrounding expressions
-and `var()` fallbacks. Candidate support uses the published XCSS 0.19.0 engine
+and `var()` fallbacks. Candidate support uses the published XCSS 0.21.0 engine
 bundled with CrossBreeze.
 
-In TSX, members of the imported `cssVars` export use the same fuzzy lookup,
-including computed keys such as `xVars={{ [cssVars.egc]: '2px' }}`. Import aliases
-also work. Candidates come from the stylesheet's exported variable keys; typing
-filters the open lookup locally, and acceptance preserves the computed-key
-brackets and value. Other TypeScript objects retain native IDE completion.
+In TSX, direct `xVars` keys use the same fuzzy lookup, for example
+`xVars={{ egc: '2px' }}`. Candidates come from the default-imported stylesheet's
+variable aliases; typing filters the open lookup locally, and acceptance
+preserves the value. Other TypeScript objects retain native IDE completion.
 
 ### Inline XCSS diagnostics
 
@@ -242,7 +241,7 @@ then run:
 
 The native bundle manifest records the target, build profile, dependency notices,
 and SHA-256 hashes. Archive verification rejects debug bundles, missing files,
-and Node artifacts. CrossBreeze consumes XCSS 0.19.0 from crates.io, pinned in
+and Node artifacts. CrossBreeze consumes XCSS 0.21.0 from crates.io, pinned in
 Cargo.lock. The launchers, setup planner, and Gradle build use the Rust executable.
 
 ### Guided CrossFigma import
@@ -257,10 +256,11 @@ window, choose the output directory, and map collection modes to themes and
 screens. Each mapping row selects one collection; repeat the theme/screen name
 for additional collections. Screens also require a media query. Unit mappings
 support exact token names and prefixes. Save configuration, then choose
-**Generate XCSS** to run the bundled XCSS CLI 0.19.0 without Node.js.
+**Generate XCSS** to run the bundled XCSS CLI 0.21.0 without Node.js.
 
-Snapshots and successful-generation state are retained in local IDE workspace
-settings. Existing generations use **Update XCSS** to refresh tokens and migrate
-XCSS references. Updates require the `.cross-figma.json` baseline created by CLI
-0.15.0 or later. For older generated files, import the previous snapshot with the
-bundled CLI first.
+Snapshots are retained in local IDE workspace settings. Output directories with
+a `.cross-figma.json` baseline use **Update XCSS** to refresh tokens and migrate
+XCSS variable references. Keep this baseline with the generated files. Without
+it, **Generate XCSS** writes tokens and creates the baseline, preserving existing
+variable references. To migrate renames from older generated files, import the
+previous snapshot with the bundled CLI first, then update with the new snapshot.

@@ -29,6 +29,9 @@ import java.awt.BorderLayout
 import java.awt.CardLayout
 
 internal const val SNAPSHOT_LIMIT = 32 * 1024 * 1024
+internal fun crossFigmaGenerationCommand(outputDirectory: Path): String =
+    if (Files.isRegularFile(outputDirectory.resolve(".cross-figma.json"))) "update" else "import"
+
 internal fun parseSnapshot(bytes: ByteArray): JsonObject {
     require(bytes.size <= SNAPSHOT_LIMIT) { "Snapshot exceeds 32 MiB" }
     val doc = JsonParser.parseString(bytes.toString(Charsets.UTF_8)).asJsonObject
@@ -140,6 +143,9 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
     @Volatile private var disposed = false
     @Volatile private var process: Process? = null
     init {
+        output.document.addDocumentListener(object : com.intellij.ui.DocumentAdapter() {
+            override fun textChanged(e: javax.swing.event.DocumentEvent) = refreshGenerationAction()
+        })
         views.add(JBScrollPane(setup).apply { border = JBUI.Borders.empty() }, "setup")
         views.add(JPanel(BorderLayout()).apply {
             add(JPanel().apply {
@@ -258,10 +264,8 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
             table("Themes (one row per collection mapping)", themes)
             table("Screens (one row per collection mapping)", screens)
             table("Units", units)
-            val previous = root.toString() in state.generated || generatedFilesExist()
-            generate.text = if (previous) "Update XCSS" else "Generate XCSS"
+            refreshGenerationAction()
             generate.isEnabled = true
-            generate.toolTipText = if (previous) "Update generated tokens and XCSS references using the previous import baseline" else null
             generate.actionListeners.forEach { generate.removeActionListener(it) }
             generate.addActionListener { attempt { save(); runGeneration() } }
             content.add(generate)
@@ -369,14 +373,16 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
         document = saved.json
         savedForm = cfg.deepCopy()
     }
-    private fun generatedFilesExist(): Boolean {
-        val directory = root.resolve(output.text)
-        return Files.isDirectory(directory) && Files.list(directory).use { files -> files.anyMatch { it.fileName.toString().endsWith(".xcss") } }
+    private fun refreshGenerationAction() {
+        val updating = runCatching { crossFigmaGenerationCommand(root.resolve(output.text.trim())) == "update" }.getOrDefault(false)
+        generate.text = if (updating) "Update XCSS" else "Generate XCSS"
+        generate.toolTipText = if (updating) "Update generated tokens and XCSS references using the previous import baseline"
+            else "Generate tokens and create an import baseline. Existing variable references are preserved."
     }
     private fun runGeneration() {
         WriteAction.run<RuntimeException> { com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments() }
-        val updating = generatedFilesExist() || root.toString() in state.generated
-        require(!updating || Files.isRegularFile(root.resolve(output.text).resolve(".cross-figma.json"))) { "Update needs a baseline from CLI 0.14.1. Import the previous snapshot with CLI 0.14.1 first, then retry." }
+        val command = crossFigmaGenerationCommand(root.resolve(output.text.trim()))
+        val updating = command == "update"
         val binary = pluginRoot().resolve("server/" + if (com.intellij.openapi.util.SystemInfo.isWindows) "xcss.exe" else "xcss")
         require(Files.isRegularFile(binary)) { "Bundled XCSS CLI is missing. Reinstall CrossBreeze." }
         stopReceiving()
@@ -388,7 +394,7 @@ internal class CrossBreezeImportPanel(private val project: Project, private val 
                 check(!disposed) { "Project closed" }
                 temporary = Files.createTempFile("crossbreeze-snapshot-", ".json")
                 Files.write(temporary!!, bytes)
-                val child = ProcessBuilder(binary.toString(), "cross-figma", if (updating) "update" else "import", temporary.toString(), "--root", root.toString()).directory(root.toFile()).redirectErrorStream(true).start()
+                val child = ProcessBuilder(binary.toString(), "cross-figma", command, temporary.toString(), "--root", root.toString()).directory(root.toFile()).redirectErrorStream(true).start()
                 process = child
                 if (disposed) child.destroy()
                 val log = child.inputStream.bufferedReader().use { it.readText() }
