@@ -28,6 +28,10 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 
 interface CrossBreezeLanguageServer : org.eclipse.lsp4j.services.LanguageServer {
+    @org.eclipse.lsp4j.jsonrpc.services.JsonNotification("crossbreeze/backgroundDocument")
+    fun backgroundDocument(params: XcssBackgroundDocument)
+    @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("crossbreeze/createClassCandidate")
+    fun createClassCandidate(params: XcssCreateClassParams): CompletableFuture<XcssCreateClassCandidate?>
     @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("crossbreeze/status")
     fun status(): CompletableFuture<String>
     @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("crossbreeze/navigation")

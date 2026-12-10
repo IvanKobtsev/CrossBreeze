@@ -82,6 +82,68 @@ impl Drop for HoverClient {
 }
 
 #[test]
+fn class_creation_tracks_background_edits_and_releases_saved_overlays() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("crossbreeze-background-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("tsconfig.json"), r#"{"compilerOptions":{"module":"esnext","moduleResolution":"bundler"},"files":["app.ts"]}"#).unwrap();
+    let text = "import s from './theme.xcss'; s.missing;";
+    fs::write(root.join("app.ts"), text).unwrap();
+    fs::write(root.join("theme.xcss"), ".existing {}").unwrap();
+    let uri = crossbreeze::workspace::uri(&root.join("app.ts"));
+    let css_uri = crossbreeze::workspace::uri(&root.join("theme.xcss"));
+    let mut client = HoverClient::new(
+        json!({"capabilities":{},"workspaceFolders":[{"uri":crossbreeze::workspace::uri(&root),"name":"test"}]}),
+    );
+    client.open(&uri, text);
+    let params = json!({"textDocument":{"uri":uri},"position":{"line":0,"character":text.find("missing").unwrap()+3}});
+    assert_eq!(
+        client.request("crossbreeze/createClassCandidate", params.clone())["name"],
+        "missing"
+    );
+    let mut typed = params.clone();
+    typed["sourceText"] = json!(text.replace("missing", "newMissing"));
+    assert_eq!(
+        client.request("crossbreeze/createClassCandidate", typed)["name"],
+        "newMissing"
+    );
+    // The speculative source must not replace the ordinary document overlay.
+    assert_eq!(
+        client.request("crossbreeze/createClassCandidate", params.clone())["name"],
+        "missing"
+    );
+    client.notify(
+        "crossbreeze/backgroundDocument",
+        json!({"uri":css_uri,"text":".existing {}\n.missing {}"}),
+    );
+    assert!(
+        client
+            .request("crossbreeze/createClassCandidate", params.clone())
+            .is_null()
+    );
+    client.notify(
+        "crossbreeze/backgroundDocument",
+        json!({"uri":css_uri,"text":".existing {}"}),
+    );
+    assert_eq!(
+        client.request("crossbreeze/createClassCandidate", params.clone())["name"],
+        "missing"
+    );
+    fs::write(root.join("theme.xcss"), ".existing {}\n.missing {}\n").unwrap();
+    client.notify(
+        "crossbreeze/backgroundDocument",
+        json!({"uri":css_uri,"text":null}),
+    );
+    assert!(
+        client
+            .request("crossbreeze/createClassCandidate", params)
+            .is_null()
+    );
+    drop(client);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn diagnostics_publish_warnings_alongside_errors_and_clear_them_after_edits() {
     // Engine warnings remain enabled even when optional CSS validation is disabled.
     let mut client = HoverClient::new(json!({"capabilities":{},"workspaceFolders":[],

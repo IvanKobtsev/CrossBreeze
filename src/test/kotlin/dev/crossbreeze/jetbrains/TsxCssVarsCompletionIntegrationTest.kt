@@ -23,6 +23,62 @@ class TsxCssVarsCompletionIntegrationTest : BasePlatformTestCase() {
     override fun getProjectDescriptor() = descriptor
     override fun createTempDirTestFixture() = TempDirTestFixtureImpl()
 
+    fun testRealServerCreatesClassWithoutOpeningStylesheet() {
+        com.intellij.testFramework.TestModeFlags.set(com.intellij.codeInsight.editorActions.CompletionAutoPopupHandler.ourTestingAutopopup, true, testRootDisposable)
+        val settings = project.service<CrossBreezeSettings>()
+        settings.state.enabled = false
+        myFixture.tempDirFixture.createFile("tsconfig.json", """{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","jsx":"preserve"},"files":["create.tsx"]}""")
+        val cssText = ".existing {}\n.other {}\n"
+        val css = myFixture.tempDirFixture.createFile("theme.xcss", cssText)
+        val marked = "import theme from './theme.xcss';\n/* 😀 */ const value = theme.<caret>;"
+        val script = myFixture.tempDirFixture.createFile("create.tsx", marked.replace("<caret>", ""))
+        if (!ProjectFileIndex.getInstance(project).isInContent(script)) PsiTestUtil.addContentRoot(module, script.parent)
+        val manager = LspClientManager.getInstance(project)
+        val received = AtomicBoolean()
+        manager.addListener(object : LspClientManagerListener {
+            override fun diagnosticsReceived(lspClient: LspClient, file: VirtualFile) {
+                if (lspClient.providerClass == CrossBreezeLspIntegrationProvider::class.java && file == script) received.set(true)
+            }
+        }, testRootDisposable)
+        try {
+            settings.state.enabled = true
+            myFixture.configureFromExistingVirtualFile(script)
+            FileEditorManager.getInstance(project).openFile(script, true)
+            PlatformTestUtil.waitWithEventsDispatching("No TypeScript analysis", { received.get() }, 20)
+            myFixture.editor.caretModel.moveToOffset(marked.indexOf("<caret>"))
+            val opened = FileEditorManager.getInstance(project).openFiles.toSet()
+            myFixture.completeBasic()
+            myFixture.type("missing")
+            PlatformTestUtil.waitWithEventsDispatching("No creation suggestion after typing", {
+                myFixture.lookupElementStrings?.contains("missing") == true
+            }, 15)
+            val items = myFixture.lookup.items.filter { it.lookupString == "missing" }
+            assertEquals(1, items.size)
+            myFixture.lookup.currentItem = items.single()
+            myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
+            assertEquals(marked.replace("<caret>", "missing"), myFixture.editor.document.text)
+            assertEquals(marked.indexOf("<caret>") + "missing".length, myFixture.editor.caretModel.offset)
+            assertEquals(opened, FileEditorManager.getInstance(project).openFiles.toSet())
+            val document = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getDocument(css)!!
+            assertEquals(cssText + "\n.missing {\n}\n", document.text)
+            val client = manager.getClients(CrossBreezeLspIntegrationProvider::class.java).single { it.state == LspServerState.Running }
+            val position = org.eclipse.lsp4j.Position(1, marked.substringAfter('\n').indexOf("<caret>") + "missing".length)
+            val request = XcssCreateClassParams(client.getDocumentIdentifier(script), position, myFixture.editor.document.text)
+            val checked = com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(java.util.concurrent.Callable {
+                client.sendRequestSync(3000) { (it as CrossBreezeLanguageServer).createClassCandidate(request) }
+            })
+            PlatformTestUtil.waitWithEventsDispatching("No updated class analysis", { checked.isDone }, 10)
+            assertNull("The closed stylesheet edit must reach the server immediately", checked.get())
+        } finally {
+            settings.state.enabled = false
+            manager.stopClients(CrossBreezeLspIntegrationProvider::class.java)
+            PlatformTestUtil.waitWithEventsDispatching("CrossBreeze did not stop", {
+                manager.getClients(CrossBreezeLspIntegrationProvider::class.java)
+                    .none { it.state == LspServerState.Running || it.state == LspServerState.Initializing }
+            }, 20)
+        }
+    }
+
     fun testRealServerCompletesXVarsAndFiltersLocally() {
         val settings = project.service<CrossBreezeSettings>()
         settings.state.enabled = false

@@ -21,6 +21,13 @@
     <completion.contributor language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssCompletionContributor" order="first"/>
     <completion.contributor language="TypeScript JSX" implementationClass="dev.crossbreeze.jetbrains.TsxCssVarsCompletionContributor" order="first"/>
     <projectService serviceInterface="dev.crossbreeze.jetbrains.XcssCompletionSource" serviceImplementation="dev.crossbreeze.jetbrains.XcssLspCompletionSource"/>
+    <projectService serviceInterface="dev.crossbreeze.jetbrains.XcssCreateClassSource" serviceImplementation="dev.crossbreeze.jetbrains.XcssLspCreateClassSource"/>
+    <completion.contributor language="TypeScript" implementationClass="dev.crossbreeze.jetbrains.XcssCreateClassCompletionContributor" order="first"/>
+    <intentionAction>
+      <className>dev.crossbreeze.jetbrains.XcssCreateClassIntention</className>
+      <category>XCSS</category>
+      <skipBeforeAfter>true</skipBeforeAfter>
+    </intentionAction>
     <lang.commenter language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssCommenter"/>
     <lang.braceMatcher language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssBraceMatcher"/>
     <lang.quoteHandler fileType="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssQuoteHandler"/>

@@ -30,7 +30,7 @@ class CrossFigmaCliTest {
             Files.writeString(root.resolve("snapshot.json"), snapshot("Large", 24))
             val updated = run("update"); assertEquals(0, updated.first, updated.second)
             assertTrue(Files.readString(root.resolve("consumer.xcss")).contains("--Spacing-Large"))
-            assertTrue(Files.readString(root.resolve("generated/globals.gen.xcss")).contains("24px"))
+            assertTrue(Files.readString(root.resolve("generated/tokens.gen.xcss")).contains("24px"))
             val migrated = Files.readString(root.resolve("consumer.xcss"))
             val repeated = run("update"); assertEquals(0, repeated.first, repeated.second)
             assertEquals(migrated, Files.readString(root.resolve("consumer.xcss")))

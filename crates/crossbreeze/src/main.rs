@@ -693,6 +693,43 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     Ok(Value::Null)
                 }
+                "crossbreeze/backgroundDocument" => {
+                    let uri = params["uri"].as_str().ok_or("Missing URI")?;
+                    let path = workspace::path(uri).ok_or("Invalid URI")?;
+                    if path.extension().is_none_or(|ext| ext != "xcss")
+                        || !workspace.roots.iter().any(|root| path.starts_with(root))
+                    {
+                        return Err("Unsupported background document".into());
+                    }
+                    if let Some(text) = params["text"].as_str() {
+                        if workspace
+                            .overlays
+                            .get(&path)
+                            .is_some_and(|current| current == text)
+                        {
+                            return Ok(Value::Null);
+                        }
+                        workspace.overlays.insert(path, text.into());
+                    } else {
+                        workspace.changed(&path);
+                        if let Some(document) = documents.get(uri) {
+                            workspace.overlays.insert(path, document.text.clone());
+                        } else {
+                            workspace.overlays.remove(&path);
+                        }
+                    }
+                    semantic_refresh.changed(std::time::Instant::now());
+                    generation += 1;
+                    schedule_diagnostics(
+                        &mut workspace,
+                        &documents,
+                        css_properties,
+                        css_values,
+                        generation,
+                        &jobs,
+                    );
+                    Ok(Value::Null)
+                }
                 "workspace/didChangeConfiguration" => {
                     let settings = &params["settings"]["crossbreeze"];
                     css_properties = settings["checkCssProperties"]
@@ -845,15 +882,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let typescript = path
                         .extension()
                         .is_some_and(|e| ["ts", "tsx", "mts", "cts"].iter().any(|ext| e == *ext));
+                    // Custom requests can precede the platform's buffered didChange.
+                    // Analyze the supplied source snapshot without retaining an overlay.
+                    let creation_text = (method == "crossbreeze/createClassCandidate")
+                        .then(|| params["sourceText"].as_str())
+                        .flatten();
                     let (snapshot, anchor) = if standalone {
                         (
                             isolated(uri, documents.get(uri).ok_or("Document is not open")?),
                             None,
                         )
                     } else if typescript {
-                        let (snapshot, anchor) = workspace
-                            .typescript_snapshot(&path)
-                            .ok_or("No TypeScript project found")?;
+                        let previous = creation_text
+                            .map(|text| workspace.overlays.insert(path.clone(), text.into()));
+                        let analyzed = workspace.typescript_snapshot(&path);
+                        if let Some(previous) = previous {
+                            if let Some(text) = previous {
+                                workspace.overlays.insert(path.clone(), text);
+                            } else {
+                                workspace.overlays.remove(&path);
+                            }
+                        }
+                        let (snapshot, anchor) = analyzed.ok_or("No TypeScript project found")?;
                         (snapshot, Some(anchor))
                     } else {
                         (workspace.snapshot(), None)
@@ -882,6 +932,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     let pos = position(&params["position"]);
                     match method {
+                        "crossbreeze/createClassCandidate" => Ok(if typescript {
+                            creation_text.or_else(|| documents.get(uri).map(|d| d.text.as_str())).and_then(|text| crossbreeze::create_class::candidate(
+                                &workspace, &snapshot, &file, anchor.as_deref()?, text, pos,
+                            )).unwrap_or(Value::Null)
+                        } else { Value::Null }),
                         "crossbreeze/navigation" => {
                             let asset=crossbreeze::assets::urls(&snapshot.css_values(&file)).into_iter().find(|asset|(asset.range.start.line,asset.range.start.character)<=(pos.line,pos.character) && (pos.line,pos.character)<(asset.range.end.line,asset.range.end.character));
                             if let Some(asset)=asset {

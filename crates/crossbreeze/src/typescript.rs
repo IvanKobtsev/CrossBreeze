@@ -3,6 +3,50 @@ use tsrs_ast::{Kind, Node, SourceFileParseOptions, Symbol, SymbolFlags};
 use tsrs_core::{P, ScriptKind};
 use xcss_language_service::SemanticToken;
 
+/// Byte ranges for a direct, parsed dot access; strings, comments and brackets
+/// never become creation sites. The language service subsequently checks scope.
+pub fn class_creation_site(text: &str, offset: usize) -> Option<(usize, usize, usize)> {
+    let region = tsrs_core::arena::Region::new(1 << 20);
+    let _scope = region.enter();
+    let file = tsrs_parser::parse_source_file(
+        SourceFileParseOptions {
+            file_name: "/source.tsx".into(),
+            ..Default::default()
+        },
+        text,
+        ScriptKind::TSX,
+    );
+    fn visit(
+        node: P<Node>,
+        file: P<tsrs_ast::SourceFile>,
+        offset: usize,
+        found: &mut Option<(usize, usize, usize)>,
+    ) {
+        if node.kind() == Kind::PropertyAccessExpression {
+            let access = node.as_property_access_expression();
+            let name = access.name();
+            let receiver = access.expression();
+            let start = tsrs_scanner::get_token_pos_of_node(name, file, false) as usize;
+            let end = name.end().source_offset().unwrap() as usize;
+            if receiver.kind() == Kind::Identifier && start < end && (start..=end).contains(&offset)
+            {
+                *found = Some((
+                    start,
+                    end,
+                    tsrs_scanner::get_token_pos_of_node(receiver, file, false) as usize,
+                ));
+            }
+        }
+        node.for_each_child(&mut |child| {
+            visit(child, file, offset, found);
+            false
+        });
+    }
+    let mut found = None;
+    visit(file.as_node(), file, offset, &mut found);
+    found
+}
+
 pub fn import_tokens(text: &str) -> Vec<SemanticToken> {
     let region = tsrs_core::arena::Region::new(1 << 20);
     let _scope = region.enter();

@@ -82,7 +82,7 @@ class CrossFigmaGenerationTest : BasePlatformTestCase() {
         PlatformTestUtil.waitWithEventsDispatching("XCSS import", { descendants(panel.component).filterIsInstance<JButton>().any { it.text == "Update XCSS" && it.isEnabled } || errors.isNotEmpty() }, 30000)
         assertEmpty(errors)
         assertTrue(Files.exists(root.resolve("generated/.cross-figma.json")))
-        assertTrue(Files.readString(root.resolve("generated/globals.gen.xcss")).contains("16px"))
+        assertTrue(Files.readString(root.resolve("generated/tokens.gen.xcss")).contains("16px"))
         assertFalse(table.isEditing)
         assertNotSame(model, table.model)
         val nextTable = descendants(panel.component).filterIsInstance<JTable>().last()
@@ -107,7 +107,7 @@ class CrossFigmaGenerationTest : BasePlatformTestCase() {
         click("Generate XCSS")
         PlatformTestUtil.waitWithEventsDispatching("Retry import", { descendants(panel.component).filterIsInstance<JButton>().any { it.text == "Update XCSS" && it.isEnabled } || errors.isNotEmpty() }, 30000)
         assertEmpty(errors)
-        assertTrue(Files.exists(root.resolve("generated/globals.gen.xcss")))
+        assertTrue(Files.exists(root.resolve("generated/tokens.gen.xcss")))
     }
 
     fun testFailureAppearsInNotificationWithFullDetailsInsteadOfToolWindow() {

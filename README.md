@@ -107,8 +107,16 @@ The same fuzzy lookup suggests CSS variables after `--` and in the first argumen
 of `var(...)`, and constants and callable parameters after `$`. XCSS determines
 visibility, lexical scope, and declaration order. Accepting a suggestion replaces
 the reference, including any existing suffix, and preserves surrounding expressions
-and `var()` fallbacks. Candidate support uses the published XCSS 0.21.0 engine
+and `var()` fallbacks. Candidate support uses the published XCSS 0.22.0 engine
 bundled with CrossBreeze.
+
+For an unknown dot-access styles member such as `styles.button`, choose
+**Create class 'button' in …** from completion or Alt+Enter to append an empty
+rule to its imported XCSS module. The module stays closed and the source text
+and caret stay unchanged. Creation follows `namingConventions.classes` in the
+nearest `xcss.config.json` within the workspace, defaulting to camelCase (which
+also permits PascalCase). Only names already valid for that convention qualify;
+bracket access and automatic name conversion are not supported.
 
 In TSX, direct `xVars` keys use the same fuzzy lookup, for example
 `xVars={{ egc: '2px' }}`. Candidates come from the default-imported stylesheet's
@@ -241,7 +249,7 @@ then run:
 
 The native bundle manifest records the target, build profile, dependency notices,
 and SHA-256 hashes. Archive verification rejects debug bundles, missing files,
-and Node artifacts. CrossBreeze consumes XCSS 0.21.0 from crates.io, pinned in
+and Node artifacts. CrossBreeze consumes XCSS 0.22.0 from crates.io, pinned in
 Cargo.lock. The launchers, setup planner, and Gradle build use the Rust executable.
 
 ### Guided CrossFigma import
@@ -256,7 +264,7 @@ window, choose the output directory, and map collection modes to themes and
 screens. Each mapping row selects one collection; repeat the theme/screen name
 for additional collections. Screens also require a media query. Unit mappings
 support exact token names and prefixes. Save configuration, then choose
-**Generate XCSS** to run the bundled XCSS CLI 0.21.0 without Node.js.
+**Generate XCSS** to run the bundled XCSS CLI 0.22.0 without Node.js.
 
 Snapshots are retained in local IDE workspace settings. Output directories with
 a `.cross-figma.json` baseline use **Update XCSS** to refresh tokens and migrate
