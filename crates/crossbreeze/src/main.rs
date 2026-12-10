@@ -9,6 +9,8 @@ use std::io;
 use xcss_language_service::{EditorLocation, Range};
 use xcss_source::{FileId, Position};
 
+mod semantic_refresh;
+
 fn position(value: &Value) -> Position {
     Position {
         line: value["line"].as_u64().unwrap_or(0) as usize,
@@ -306,7 +308,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut next_configuration = 0u64;
     let mut project_pending = std::collections::HashMap::<String, String>::new();
     let mut pending = std::collections::HashMap::<String, (Value, Option<i64>)>::new();
-    while let Ok(Some(body)) = receiver.recv() {
+    let mut semantic_refresh = semantic_refresh::SemanticRefresh::default();
+    loop {
+        // Use the event loop's timeout rather than sleeping: document updates and
+        // configuration replies continue to be processed during the quiet period.
+        let now = std::time::Instant::now();
+        if let Some(request) = semantic_refresh.request(now) {
+            send(&mut output, request)?;
+        }
+        let received = if let Some(timeout) = semantic_refresh.timeout(now) {
+            match receiver.recv_timeout(timeout) {
+                Ok(body) => Some(body),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+            }
+        } else {
+            receiver.recv().ok()
+        };
+        let Some(Some(body)) = received else { break };
         let mut message: Value = match serde_json::from_slice(&body) {
             Ok(value) => value,
             Err(_) => {
@@ -318,6 +337,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
         if message.get("method").is_none() {
+            if semantic_refresh.acknowledge(&message["id"]) {
+                continue;
+            }
             if let Some(uri) = message["id"]
                 .as_str()
                 .and_then(|id| project_pending.remove(id))
@@ -335,6 +357,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         generation,
                         &jobs,
                     );
+                    semantic_refresh.changed(std::time::Instant::now());
                 }
                 continue;
             }
@@ -511,6 +534,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             match method {
                 "initialize" => {
+                    semantic_refresh.configure(&params["capabilities"]);
                     hover_format =
                         crossbreeze::hover::HoverFormat::from_capabilities(&params["capabilities"]);
                     configuration = params["capabilities"]["workspace"]["configuration"]
@@ -646,11 +670,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 ))),
                 "shutdown" => {
+                    semantic_refresh.stop();
                     _watcher = None;
                     shutdown = true;
                     Ok(Value::Null)
                 }
-                "initialized" => Ok(Value::Null),
+                "initialized" => {
+                    semantic_refresh.initialized();
+                    Ok(Value::Null)
+                }
                 "$/cancelRequest" => {
                     let requested = &params["id"];
                     let waiting: Vec<_> = pending
@@ -675,6 +703,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         workspace.aliases = aliases;
                     }
                     workspace.refresh();
+                    semantic_refresh.changed(std::time::Instant::now());
                     generation += 1;
                     schedule_diagnostics(
                         &mut workspace,
@@ -687,9 +716,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Ok(Value::Null)
                 }
                 "workspace/didChangeWatchedFiles" => {
+                    let mut affects_tokens = false;
                     if let Some(changes) = params["changes"].as_array() {
                         for change in changes {
                             if let Some(path) = change["uri"].as_str().and_then(workspace::path) {
+                                // Include deleted paths and directory renames, but
+                                // avoid refreshing tokens for image/font changes.
+                                affects_tokens |= path.extension().is_none_or(|e| {
+                                    ["xcss", "ts", "tsx", "mts", "cts", "js", "jsx", "json"]
+                                        .iter()
+                                        .any(|extension| e == *extension)
+                                }) || path.is_dir();
                                 workspace.changed(&path);
                             }
                         }
@@ -703,6 +740,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 eprintln!("Asset watcher: {error}");
                             }
                         }
+                    }
+                    if affects_tokens {
+                        semantic_refresh.changed(std::time::Instant::now());
                     }
                     generation += 1;
                     schedule_diagnostics(
@@ -763,6 +803,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         && let Some(path) = workspace::path(uri)
                     {
                         workspace.overlays.insert(path, document.text.clone());
+                    }
+                    if workspace::path(uri)
+                        .is_some_and(|p| p.extension().is_some_and(|e| e == "xcss" || e == "json"))
+                    {
+                        semantic_refresh.changed(std::time::Instant::now());
                     }
                     if configuration
                         && method.ends_with("didOpen")

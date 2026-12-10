@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds CrossBreeze from source and launches its sandbox WebStorm instance.
+Cleans Rust artifacts, builds CrossBreeze from source, and launches its sandbox WebStorm instance.
 .PARAMETER ProjectPath
 Optional project directory to open in the test IDE.
 .PARAMETER JavaHome
@@ -79,6 +79,13 @@ try {
     Write-Host 'Building CrossBreeze and staging the plugin with its native server...'
     Push-Location -LiteralPath $repository
     try {
+        Write-Host 'Cleaning Rust build artifacts...'
+        $cargo = if ($env:CARGO) { $env:CARGO } else { 'cargo' }
+        & $cargo clean
+        if ($LASTEXITCODE -ne 0) {
+            throw "Cargo clean failed with exit code $LASTEXITCODE."
+        }
+
         & (Join-Path $repository 'gradlew.bat') @gradleArguments
         if ($LASTEXITCODE -ne 0) {
             throw "Gradle failed with exit code $LASTEXITCODE."
