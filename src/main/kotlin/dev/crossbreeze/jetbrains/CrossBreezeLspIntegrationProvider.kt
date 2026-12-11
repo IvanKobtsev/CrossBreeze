@@ -60,15 +60,19 @@ internal fun isProjectSource(project: Project, file: VirtualFile): Boolean {
 }
 
 internal class CrossBreezeDescriptor(project: Project, private val root: Path) : ProjectWideLspClientDescriptor(project, "CrossBreeze") {
+    private val semanticHighlighting by lazy { project.service<XcssSemanticHighlighting>() }
     override val lsp4jServerClass = CrossBreezeLanguageServer::class.java
-    override fun createLsp4jClient(handler: LspServerNotificationsHandler) = Lsp4jClient(
-        object : LspServerNotificationsHandler by handler {
+    override fun createLsp4jClient(handler: LspServerNotificationsHandler): Lsp4jClient {
+        // Resolve while the project is alive; late server callbacks must not look
+        // up a service whose container has already been disposed.
+        val highlighting = semanticHighlighting
+        return Lsp4jClient(object : LspServerNotificationsHandler by handler {
             override fun refreshSemanticTokens(): java.util.concurrent.CompletableFuture<Void> {
-                project.service<XcssSemanticHighlighting>().refresh()
+                highlighting.refresh()
                 return java.util.concurrent.CompletableFuture.completedFuture(null)
             }
-        }
-    )
+        })
+    }
     override fun isSupportedFile(file: VirtualFile) = project.service<CrossBreezeSettings>().state.enabled &&
         (file.extension == "xcss" || (file.extension in typescriptExtensions || file.extension == "json") && isProjectSource(project, file))
 
@@ -156,10 +160,11 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
     }
     override val lspServerListener = object : LspServerListener {
         override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
-            project.service<XcssSemanticHighlighting>().serverInitialized(params)
+            semanticHighlighting.serverInitialized(params)
         }
         override fun serverStopped(shutdownNormally: Boolean) {
-            project.service<XcssSemanticHighlighting>().serverStopped()
+            if (project.isDisposed) return
+            semanticHighlighting.serverStopped()
             val runtime = project.service<CrossBreezeRuntime>()
             if (!shutdownNormally && runtime.retry()) ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed) LspClientManager.getInstance(project).startClientsIfNeeded(CrossBreezeLspIntegrationProvider::class.java)

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<list>
+  <attributes>
+    <option name="XCSS.CLASS">
+      <value>
+        <option name="FOREGROUND" value="6F94FF"/>
+      </value>
+    </option>
+    <option name="XCSS.CSS_COLOR">
+      <value>
+        <option name="FOREGROUND" value="FF8383"/>
+        <option name="FONT_TYPE" value="2"/>
+      </value>
+    </option>
+    <option name="XCSS.CSS_FUNCTION">
+      <value>
+        <option name="FOREGROUND" value="A793FF"/>
+      </value>
+    </option>
+    <option name="XCSS.CSS_KEYWORD">
+      <value>
+        <option name="FOREGROUND" value="76B86A"/>
+      </value>
+    </option>
+    <option name="XCSS.NAMESPACE">
+      <value>
+        <option name="FOREGROUND" value="FF8686"/>
+        <option name="FONT_TYPE" value="1"/>
+      </value>
+    </option>
+    <option name="XCSS.PARAMETER">
+      <value>
+        <option name="FOREGROUND" value="9DD4E1"/>
+        <option name="FONT_TYPE" value="3"/>
+      </value>
+    </option>
+    <option name="XCSS.PROPERTY">
+      <value>
+        <option name="FOREGROUND" value="6CC7FF"/>
+      </value>
+    </option>
+    <option name="XCSS.PSEUDO_CLASS">
+      <value>
+        <option name="FOREGROUND" value="779BFF"/>
+      </value>
+    </option>
+    <option name="XCSS.SELECTOR_ATTRIBUTE">
+      <value>
+        <option name="FOREGROUND" value="C5ACC5"/>
+      </value>
+    </option>
+    <option name="XCSS.SELECTOR_TAG">
+      <value>
+        <option name="FOREGROUND" value="CFCD6D"/>
+      </value>
+    </option>
+    <option name="XCSS.TS_CLASS_MEMBER">
+      <value>
+        <option name="FOREGROUND" value="6F94FF"/>
+      </value>
+    </option>
+    <option name="XCSS.TYPE">
+      <value>
+        <option name="FOREGROUND" value="6F94FF"/>
+      </value>
+    </option>
+    <option name="XCSS.VARIABLE">
+      <value>
+        <option name="FOREGROUND" value="71E8FF"/>
+      </value>
+    </option>
+  </attributes>
+</list>

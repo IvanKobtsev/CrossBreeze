@@ -3,8 +3,10 @@ package dev.crossbreeze.jetbrains
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.colors.TextAttributesKey
@@ -26,6 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -96,6 +100,7 @@ internal class XcssSemanticHighlighting(private val project: Project, private va
     private class Entry(val document: Document, val file: VirtualFile, val highlights: XcssSemanticHighlightSet) {
         var revision = 0L
         var job: Job? = null
+        var failureReported = false
     }
     private val entries = mutableMapOf<Document, Entry>()
     private var session = 0L
@@ -153,6 +158,7 @@ internal class XcssSemanticHighlighting(private val project: Project, private va
         legend = result.capabilities.semanticTokensProvider?.legend?.tokenTypes ?: XcssColors.semantic.keys.toList()
         running = true
         reconcile()
+        LOG.info("Semantic highlighting initialized for ${project.name}: ${entries.size} open documents")
         entries.values.forEach(::schedule)
     }
 
@@ -182,15 +188,32 @@ internal class XcssSemanticHighlighting(private val project: Project, private va
                 } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
                     null
                 } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
+                    // A cancelled server future need not mean our editor task was
+                    // cancelled. Only edits, closing and shutdown cancel this job.
+                    currentCoroutineContext().ensureActive()
+                    null
+                } catch (error: Exception) {
+                    if (!entry.failureReported) {
+                        if (error is org.eclipse.lsp4j.jsonrpc.ResponseErrorException &&
+                            error.responseError.code in setOf(-32800, -32801)) {
+                            LOG.debug("Retrying changed semantic snapshot for ${entry.file.path}", error)
+                        } else {
+                            LOG.warn("Cannot refresh semantic highlighting for ${entry.file.path}", error)
+                        }
+                        entry.failureReported = true
+                    }
                     null
                 }
                 if (!current(entry, revision, requestSession) || entry.document.modificationStamp != stamp) return@launch
                 val ranges = response?.data?.let { decodeXcssSemanticTokens(entry.document, it, legend) }
                 if (ranges != null) {
                     entry.highlights.apply(ranges)
+                    entry.failureReported = false
                     return@launch
+                }
+                if (!entry.failureReported) {
+                    LOG.warn("Semantic highlighting received ${if (response == null) "no response" else "invalid token ranges"} for ${entry.file.path}; retrying")
+                    entry.failureReported = true
                 }
                 // A failed request never means "no tokens". Retry without clearing colors.
                 retryDelay = (retryDelay * 2).coerceAtMost(1_000)
@@ -204,10 +227,16 @@ internal class XcssSemanticHighlighting(private val project: Project, private va
             project.service<CrossBreezeSettings>().state.enabled
 
     private suspend fun serverTokens(file: VirtualFile, source: String): SemanticTokens? {
-        val client = LspClientManager.getInstance(project).getClients(CrossBreezeLspIntegrationProvider::class.java)
-            .firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) } ?: return null
+        // The real project's source index requires read access. Capture everything
+        // touching the VFS here, before entering the LSP executor's background thread.
+        val (client, document) = ReadAction.computeBlocking<Pair<com.intellij.platform.lsp.api.LspClient, TextDocumentIdentifier>?, RuntimeException> {
+            if (project.isDisposed || !file.isValid) return@computeBlocking null
+            val client = LspClientManager.getInstance(project).getClients(CrossBreezeLspIntegrationProvider::class.java)
+                .firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) } ?: return@computeBlocking null
+            client to client.getDocumentIdentifier(file)
+        } ?: return null
         return client.sendRequest {
-            it.textDocumentService.semanticTokensFull(XcssSemanticTokensParams(client.getDocumentIdentifier(file), source))
+            it.textDocumentService.semanticTokensFull(XcssSemanticTokensParams(document, source))
         }
     }
 
@@ -215,5 +244,9 @@ internal class XcssSemanticHighlighting(private val project: Project, private va
         disposed = true
         entries.values.forEach { it.job?.cancel(); it.highlights.dispose() }
         entries.clear()
+    }
+
+    companion object {
+        private val LOG = Logger.getInstance(XcssSemanticHighlighting::class.java)
     }
 }

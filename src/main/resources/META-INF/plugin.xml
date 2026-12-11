@@ -11,6 +11,7 @@
   <depends>com.intellij.modules.ultimate</depends>
   <depends>com.intellij.modules.lsp</depends>
   <depends>JavaScript</depends>
+  <depends>com.intellij.css</depends>
   <extensions defaultExtensionNs="com.intellij">
     <toolWindow id="CrossBreeze" anchor="right" factoryClass="dev.crossbreeze.jetbrains.CrossBreezeToolWindowFactory" icon="/icons/xcssToolWindow.svg"/>
     <fileType name="XCSS" language="XCSS" extensions="xcss" implementationClass="dev.crossbreeze.jetbrains.XcssFileType" fieldName="INSTANCE"/>
@@ -35,6 +36,10 @@
     <backspaceHandlerDelegate implementation="dev.crossbreeze.jetbrains.XcssBackspaceHandler" order="first"/>
     <lang.syntaxHighlighterFactory language="XCSS" implementationClass="dev.crossbreeze.jetbrains.XcssSyntaxHighlighterFactory"/>
     <colorSettingsPage implementation="dev.crossbreeze.jetbrains.XcssColorSettingsPage"/>
+    <additionalTextAttributes scheme="Dark" file="colorSchemes/XcssDark.xml"/>
+    <additionalTextAttributes scheme="Islands Dark" file="colorSchemes/XcssDark.xml"/>
+    <additionalTextAttributes scheme="Darcula" file="colorSchemes/XcssDark.xml"/>
+    <additionalTextAttributes scheme="Darcula Contrast" file="colorSchemes/XcssDark.xml"/>
     <langCodeStyleSettingsProvider implementation="dev.crossbreeze.jetbrains.XcssCodeStyleProvider"/>
     <platform.lsp.integrationProvider implementation="dev.crossbreeze.jetbrains.CrossBreezeLspIntegrationProvider"/>
     <gotoDeclarationHandler implementation="dev.crossbreeze.jetbrains.XcssNavigationHandler" order="first"/>

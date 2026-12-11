@@ -19,6 +19,7 @@ dependencies {
     intellijPlatform {
         webstorm("2026.3")
         bundledPlugin("JavaScript")
+        bundledPlugin("com.intellij.css")
         pluginVerifier("1.411")
         testFramework(TestFrameworkType.Platform)
     }

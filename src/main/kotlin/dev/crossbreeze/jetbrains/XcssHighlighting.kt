@@ -10,6 +10,7 @@ import com.intellij.openapi.options.colors.ColorSettingsPage
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.tree.IElementType
+import com.intellij.psi.css.impl.util.CssHighlighter
 
 object XcssColors {
     val IMPORTANT = TextAttributesKey.createTextAttributesKey("XCSS.IMPORTANT", Colors.KEYWORD)
@@ -21,7 +22,7 @@ object XcssColors {
     val VARIABLE = TextAttributesKey.createTextAttributesKey("XCSS.VARIABLE", Colors.INSTANCE_FIELD)
     val NAMESPACE = TextAttributesKey.createTextAttributesKey("XCSS.NAMESPACE", Colors.CLASS_REFERENCE)
     val TYPE = TextAttributesKey.createTextAttributesKey("XCSS.TYPE", Colors.CLASS_NAME)
-    val CLASS = TextAttributesKey.createTextAttributesKey("XCSS.CLASS", Colors.CLASS_NAME)
+    val CLASS = TextAttributesKey.createTextAttributesKey("XCSS.CLASS", CssHighlighter.CSS_CLASS_NAME)
     val KEYFRAME = TextAttributesKey.createTextAttributesKey("XCSS.KEYFRAME", Colors.STATIC_FIELD)
     val PROPERTY = TextAttributesKey.createTextAttributesKey("XCSS.PROPERTY", Colors.INSTANCE_FIELD)
     val SELECTOR_ID = TextAttributesKey.createTextAttributesKey("XCSS.SELECTOR_ID", Colors.STATIC_FIELD)
@@ -33,7 +34,7 @@ object XcssColors {
     val SELECTOR_NESTING = TextAttributesKey.createTextAttributesKey("XCSS.SELECTOR_NESTING", Colors.KEYWORD)
     val SELECTOR_COMBINATOR = TextAttributesKey.createTextAttributesKey("XCSS.SELECTOR_COMBINATOR", Colors.OPERATION_SIGN)
     val SELECTOR_NAMESPACE = TextAttributesKey.createTextAttributesKey("XCSS.SELECTOR_NAMESPACE", Colors.CLASS_REFERENCE)
-    val TS_CLASS_MEMBER = TextAttributesKey.createTextAttributesKey("XCSS.TS_CLASS_MEMBER", Colors.CLASS_REFERENCE)
+    val TS_CLASS_MEMBER = TextAttributesKey.createTextAttributesKey("XCSS.TS_CLASS_MEMBER", CssHighlighter.CSS_CLASS_NAME)
     val TS_PROVIDED_VARIABLE = TextAttributesKey.createTextAttributesKey("XCSS.TS_PROVIDED_VARIABLE", Colors.STATIC_FIELD)
     val TS_IMPORT = TextAttributesKey.createTextAttributesKey("XCSS.TS_IMPORT", Colors.METADATA)
     val semantic = linkedMapOf("function" to FUNCTION, "parameter" to PARAMETER, "variable" to VARIABLE,
