@@ -8,6 +8,8 @@ import com.intellij.openapi.editor.impl.DocumentMarkupModel
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.platform.lsp.api.LspServerNotificationsHandler
+import com.intellij.platform.lsp.api.LspIntegrationProvider
+import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import kotlinx.coroutines.CompletableDeferred
@@ -27,6 +29,13 @@ import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingQueue
 
 class XcssSemanticHighlightingTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        // These tests drive a fake token source. Deferred editor-open callbacks
+        // must not start a real server when the test re-enables highlighting.
+        ExtensionTestUtil.maskExtensions(LspIntegrationProvider.EP_NAME, emptyList(), testRootDisposable)
+    }
+
     private val classType = XcssColors.semantic.keys.indexOf("class")
     private fun tokens(length: Int = 6) = SemanticTokens(listOf(0, 1, length, classType, 0))
     private fun waitFor(message: String, condition: () -> Boolean) =
