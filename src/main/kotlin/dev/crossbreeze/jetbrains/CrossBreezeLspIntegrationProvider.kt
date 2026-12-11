@@ -66,12 +66,12 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
         // Resolve while the project is alive; late server callbacks must not look
         // up a service whose container has already been disposed.
         val highlighting = semanticHighlighting
-        return Lsp4jClient(object : LspServerNotificationsHandler by handler {
+        return object : Lsp4jClient(object : LspServerNotificationsHandler by handler {
             override fun refreshSemanticTokens(): java.util.concurrent.CompletableFuture<Void> {
                 highlighting.refresh()
                 return java.util.concurrent.CompletableFuture.completedFuture(null)
             }
-        })
+        }) {}
     }
     override fun isSupportedFile(file: VirtualFile) = project.service<CrossBreezeSettings>().state.enabled &&
         (file.extension == "xcss" || (file.extension in typescriptExtensions || file.extension == "json") && isProjectSource(project, file))
