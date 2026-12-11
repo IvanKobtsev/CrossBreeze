@@ -4,6 +4,7 @@ import com.intellij.codeInsight.completion.*
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.codeInsight.lookup.LookupElementBuilder
+import com.intellij.codeInsight.lookup.LookupElementDecorator
 import com.intellij.codeInsight.lookup.AutoCompletionPolicy
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
@@ -226,6 +227,14 @@ class XcssCreateClassCompletionContributor : CompletionContributor() {
                         .containsMatchIn(editor.document.charsSequence)) result.restartCompletionOnAnyPrefixChange()
                 val candidate = file.project.service<XcssCreateClassSource>().candidate(file, editor, parameters.offset) ?: return
                 result.restartCompletionOnAnyPrefixChange()
+                // Preserve matching items from every other contributor. Creation
+                // is a fallback only after those contributors have finished.
+                var hasOtherSuggestions = false
+                result.runRemainingContributors(parameters) { completion ->
+                    hasOtherSuggestions = true
+                    result.passResult(completion)
+                }
+                if (hasOtherSuggestions) return
                 val document = editor.document
                 val start = document.getLineStartOffset(candidate.range.start.line) + candidate.range.start.character
                 val end = document.getLineStartOffset(candidate.range.end.line) + candidate.range.end.character
@@ -250,7 +259,12 @@ class XcssCreateClassCompletionContributor : CompletionContributor() {
                         }
                         member.dispose()
                     }
-                result.addElement(AutoCompletionPolicy.NEVER_AUTOCOMPLETE.applyPolicy(item))
+                // This action changes the stylesheet even when its lookup string
+                // exactly matches the prefix. Keep it visible as the sole item.
+                val action = object : LookupElementDecorator<LookupElementBuilder>(item) {
+                    override fun isWorthShowingInAutoPopup() = true
+                }
+                result.addElement(AutoCompletionPolicy.NEVER_AUTOCOMPLETE.applyPolicy(action))
             }
         })
     }

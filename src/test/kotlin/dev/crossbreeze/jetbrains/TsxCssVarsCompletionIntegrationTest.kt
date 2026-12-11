@@ -23,12 +23,17 @@ class TsxCssVarsCompletionIntegrationTest : BasePlatformTestCase() {
     override fun getProjectDescriptor() = descriptor
     override fun createTempDirTestFixture() = TempDirTestFixtureImpl()
 
-    fun testRealServerCreatesClassWithoutOpeningStylesheet() {
+    fun testRealServerCreatesClassWithoutOpeningStylesheet() = checkClassCreation(".existing {}\n.other {}\n")
+
+    fun testRealServerCreatesClassAsOnlyAutomaticSuggestion() = checkClassCreation("")
+
+    fun testExistingClassMatchSuppressesCreation() = checkClassCreation(".SideLogo {}\n", existingMatch = "SideLogo")
+
+    private fun checkClassCreation(cssText: String, existingMatch: String? = null) {
         com.intellij.testFramework.TestModeFlags.set(com.intellij.codeInsight.editorActions.CompletionAutoPopupHandler.ourTestingAutopopup, true, testRootDisposable)
         val settings = project.service<CrossBreezeSettings>()
         settings.state.enabled = false
         myFixture.tempDirFixture.createFile("tsconfig.json", """{"compilerOptions":{"module":"esnext","moduleResolution":"bundler","jsx":"preserve"},"files":["create.tsx"]}""")
-        val cssText = ".existing {}\n.other {}\n"
         val css = myFixture.tempDirFixture.createFile("theme.xcss", cssText)
         val marked = "import theme from './theme.xcss';\n/* 😀 */ const value = theme.<caret>;"
         val script = myFixture.tempDirFixture.createFile("create.tsx", marked.replace("<caret>", ""))
@@ -48,19 +53,33 @@ class TsxCssVarsCompletionIntegrationTest : BasePlatformTestCase() {
             myFixture.editor.caretModel.moveToOffset(marked.indexOf("<caret>"))
             val opened = FileEditorManager.getInstance(project).openFiles.toSet()
             myFixture.completeBasic()
+            if (existingMatch != null) {
+                myFixture.type("Side")
+                PlatformTestUtil.waitWithEventsDispatching("No existing class suggestion", {
+                    myFixture.lookupElementStrings?.contains(existingMatch) == true
+                }, 15)
+                assertFalse("Creation must not compete with an existing class", myFixture.lookupElementStrings!!.contains("Side"))
+                myFixture.lookup.currentItem = myFixture.lookup.items.single { it.lookupString == existingMatch }
+                myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
+                assertEquals(marked.replace("<caret>", existingMatch), myFixture.editor.document.text)
+                assertEquals(cssText, com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getDocument(css)!!.text)
+                assertEquals(opened, FileEditorManager.getInstance(project).openFiles.toSet())
+                return
+            }
             myFixture.type("missing")
             PlatformTestUtil.waitWithEventsDispatching("No creation suggestion after typing", {
                 myFixture.lookupElementStrings?.contains("missing") == true
             }, 15)
             val items = myFixture.lookup.items.filter { it.lookupString == "missing" }
             assertEquals(1, items.size)
+            if (cssText.isEmpty()) assertEquals(listOf("missing"), myFixture.lookupElementStrings)
             myFixture.lookup.currentItem = items.single()
             myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR)
             assertEquals(marked.replace("<caret>", "missing"), myFixture.editor.document.text)
             assertEquals(marked.indexOf("<caret>") + "missing".length, myFixture.editor.caretModel.offset)
             assertEquals(opened, FileEditorManager.getInstance(project).openFiles.toSet())
             val document = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getDocument(css)!!
-            assertEquals(cssText + "\n.missing {\n}\n", document.text)
+            assertEquals(cssText + (if (cssText.isEmpty()) "" else "\n") + ".missing {\n}\n", document.text)
             val client = manager.getClients(CrossBreezeLspIntegrationProvider::class.java).single { it.state == LspServerState.Running }
             val position = org.eclipse.lsp4j.Position(1, marked.substringAfter('\n').indexOf("<caret>") + "missing".length)
             val request = XcssCreateClassParams(client.getDocumentIdentifier(script), position, myFixture.editor.document.text)

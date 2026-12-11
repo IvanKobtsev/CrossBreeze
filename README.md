@@ -112,7 +112,8 @@ bundled with CrossBreeze.
 
 For an unknown dot-access styles member such as `styles.button`, choose
 **Create class 'button' in …** from completion or Alt+Enter to append an empty
-rule to its imported XCSS module. The module stays closed and the source text
+rule to its imported XCSS module. Completion offers creation only when no other
+suggestions match the typed name. The module stays closed and the source text
 and caret stay unchanged. Creation follows `namingConventions.classes` in the
 nearest `xcss.config.json` within the workspace, defaulting to camelCase (which
 also permits PascalCase). Only names already valid for that convention qualify;
