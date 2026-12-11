@@ -480,6 +480,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 p.extension()
                     .is_some_and(|e| ["ts", "tsx", "mts", "cts"].iter().any(|x| e == *x))
             });
+            // Plugin-owned highlighting can request tokens before the platform
+            // flushes didChange. Analyze its exact snapshot without retaining it.
+            let source_document = params["sourceText"].as_str().map(|text| Document {
+                version: documents.get(uri).map_or(0, |d| d.version),
+                text: text.into(),
+                language_id: documents
+                    .get(uri)
+                    .map_or("xcss", |d| d.language_id.as_str())
+                    .into(),
+            });
+            let previous_overlay = path.as_ref().and_then(|path| {
+                source_document.as_ref().map(|document| {
+                    workspace
+                        .overlays
+                        .insert(path.clone(), document.text.clone())
+                })
+            });
             let analysis = if typescript {
                 workspace
                     .typescript_snapshot(path.as_ref().unwrap())
@@ -502,10 +519,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     FileId(workspace::uri(path.as_ref().unwrap())),
                 ))
             } else {
-                documents
-                    .get(uri)
+                source_document
+                    .as_ref()
+                    .or_else(|| documents.get(uri))
                     .map(|d| (isolated(uri, d), FileId(uri.into())))
             };
+            if let Some(previous) = previous_overlay {
+                let path = path.as_ref().unwrap();
+                if let Some(text) = previous {
+                    workspace.overlays.insert(path.clone(), text);
+                } else {
+                    workspace.overlays.remove(path);
+                }
+            }
             if let Some((snapshot, file)) = analysis {
                 semantic_tx.send((
                     id.clone(),
@@ -515,7 +541,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     snapshot,
                     file,
                     if typescript {
-                        documents.get(uri).cloned()
+                        source_document.or_else(|| documents.get(uri).cloned())
                     } else {
                         None
                     },

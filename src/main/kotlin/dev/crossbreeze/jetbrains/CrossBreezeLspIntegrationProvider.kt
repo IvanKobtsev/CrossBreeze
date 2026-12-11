@@ -16,6 +16,8 @@ import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.Lsp4jClient
+import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspIntegrationProvider
 import com.intellij.platform.lsp.api.LspServerListener
@@ -43,14 +45,15 @@ class CrossBreezeLspIntegrationProvider : LspIntegrationProvider, PluginAware {
         if (!project.service<CrossBreezeSettings>().state.enabled) return
         if (file.extension != "xcss" && (file.extension !in typescriptExtensions || !isProjectSource(project, file))) return
         clientStarter.ensureClientStarted(descriptorFor(project))
+        project.service<XcssSemanticHighlighting>().refresh()
     }
     override fun createWidgetItem(lspClient: LspClient, currentFile: VirtualFile?): LspClientWidgetItem =
         LspClientWidgetItem(lspClient, currentFile, XcssIcons.File)
     companion object { private val KEY = Key.create<CrossBreezeDescriptor>("CrossBreeze.descriptor") }
 }
-private val typescriptExtensions = setOf("ts", "tsx", "mts", "cts")
+internal val typescriptExtensions = setOf("ts", "tsx", "mts", "cts")
 
-private fun isProjectSource(project: Project, file: VirtualFile): Boolean {
+internal fun isProjectSource(project: Project, file: VirtualFile): Boolean {
     if (file.isDirectory || file.fileSystem.protocol != "file") return false
     val index = ProjectFileIndex.getInstance(project)
     return index.isInContent(file) && !index.isExcluded(file)
@@ -58,6 +61,14 @@ private fun isProjectSource(project: Project, file: VirtualFile): Boolean {
 
 internal class CrossBreezeDescriptor(project: Project, private val root: Path) : ProjectWideLspClientDescriptor(project, "CrossBreeze") {
     override val lsp4jServerClass = CrossBreezeLanguageServer::class.java
+    override fun createLsp4jClient(handler: LspServerNotificationsHandler) = Lsp4jClient(
+        object : LspServerNotificationsHandler by handler {
+            override fun refreshSemanticTokens(): java.util.concurrent.CompletableFuture<Void> {
+                project.service<XcssSemanticHighlighting>().refresh()
+                return java.util.concurrent.CompletableFuture.completedFuture(null)
+            }
+        }
+    )
     override fun isSupportedFile(file: VirtualFile) = project.service<CrossBreezeSettings>().state.enabled &&
         (file.extension == "xcss" || (file.extension in typescriptExtensions || file.extension == "json") && isProjectSource(project, file))
 
@@ -135,17 +146,20 @@ internal class CrossBreezeDescriptor(project: Project, private val root: Path) :
             override fun shouldFormatThisFileExclusivelyByServer(file: VirtualFile, ideCanFormatThisFileItself: Boolean, serverExplicitlyWantsToFormatThisFile: Boolean) = file.extension == "xcss"
         }
         override val semanticTokensCustomizer = object : LspSemanticTokensSupport() {
-            override fun shouldAskServerForSemanticTokens(psiFile: com.intellij.psi.PsiFile) =
-                psiFile.language == XcssLanguage || psiFile.virtualFile?.let {
-                    it.extension in typescriptExtensions && isSupportedFile(it)
-                } == true
+            // Keep the advertised legend, but render tokens ourselves: the platform's
+            // workspace refresh clears visible tokens before their replacements arrive.
+            override fun shouldAskServerForSemanticTokens(psiFile: com.intellij.psi.PsiFile) = false
             override val tokenTypes = XcssColors.semantic.keys.toList()
             override val tokenModifiers = listOf("declaration")
             override fun getTextAttributesKey(tokenType: String, modifiers: List<String>) = XcssColors.semantic[tokenType]
         }
     }
     override val lspServerListener = object : LspServerListener {
+        override fun serverInitialized(params: org.eclipse.lsp4j.InitializeResult) {
+            project.service<XcssSemanticHighlighting>().serverInitialized(params)
+        }
         override fun serverStopped(shutdownNormally: Boolean) {
+            project.service<XcssSemanticHighlighting>().serverStopped()
             val runtime = project.service<CrossBreezeRuntime>()
             if (!shutdownNormally && runtime.retry()) ApplicationManager.getApplication().invokeLater {
                 if (!project.isDisposed) LspClientManager.getInstance(project).startClientsIfNeeded(CrossBreezeLspIntegrationProvider::class.java)

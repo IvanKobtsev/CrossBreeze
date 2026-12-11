@@ -2,6 +2,7 @@ package dev.crossbreeze.jetbrains
 
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.editor.colors.CodeInsightColors
+import com.intellij.openapi.editor.impl.DocumentMarkupModel
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -108,11 +109,11 @@ class XcssDiagnosticsTest : BasePlatformTestCase() {
                 XcssColors.TS_PROVIDED_VARIABLE to setOf("buttonWidth"),
             )
             PlatformTestUtil.waitWithEventsDispatching("TypeScript XCSS highlighting was not applied", {
-                val highlights = myFixture.doHighlighting()
+                val highlights = DocumentMarkupModel.forDocument(editor.document, project, true).allHighlighters
                 expectedTokens.all { (key, tokens) ->
-                    highlights.filter { it.forcedTextAttributesKey == key }
+                    highlights.filter { it.textAttributesKey == key }
                         .map { editor.document.text.substring(it.startOffset, it.endOffset) }.toSet() == tokens
-                } && highlights.filter { it.forcedTextAttributesKey == XcssColors.TS_IMPORT }
+                } && highlights.filter { it.textAttributesKey == XcssColors.TS_IMPORT }
                     .map { it.startOffset }.toSet() == Regex("\\bstyles\\b").findAll(editor.document.text)
                     .map { it.range.first }.toSet()
             }, 10)

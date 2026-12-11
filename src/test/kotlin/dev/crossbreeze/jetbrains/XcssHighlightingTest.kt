@@ -131,11 +131,11 @@ class XcssHighlightingTest : BasePlatformTestCase() {
     fun testAliasesValidation() {
         assertEquals(listOf("src/*"), CrossBreezeSettings.parseAliases("""{"@styles/*":["src/*"]}""")["@styles/*"])
     }
-    fun testSemanticTokensAreRequestedForXcssLanguage() {
+    fun testSemanticTokensUseStableRendererAndRetainColorMapping() {
         val file = myFixture.configureByText("selectors.xcss", ".button { color: red; }")
         val descriptor = CrossBreezeDescriptor(project, java.nio.file.Path.of("."))
         val support = descriptor.lspCustomization.semanticTokensCustomizer as com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
-        assertTrue(support.shouldAskServerForSemanticTokens(file))
+        assertFalse(support.shouldAskServerForSemanticTokens(file))
         for ((type, key) in XcssColors.semantic) {
             assertEquals(key, support.getTextAttributesKey(type, emptyList()))
         }

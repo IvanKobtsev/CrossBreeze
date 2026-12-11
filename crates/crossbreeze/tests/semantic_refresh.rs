@@ -162,6 +162,95 @@ impl Drop for Project {
 
 const TSX: &str = "import styles from './theme.xcss';\nconst view = <div xClass={styles.hello} />;";
 
+#[test]
+fn semantic_source_snapshots_do_not_replace_document_overlays() {
+    let project = Project::new("source-snapshots");
+    let mut client = project.client(false);
+    for (name, language, original, supplied) in [
+        (
+            "theme.xcss",
+            "xcss",
+            ".before { color: red; }".to_owned(),
+            ".longerName { color: blue; }".to_owned(),
+        ),
+        (
+            "app.tsx",
+            "typescriptreact",
+            TSX.to_owned(),
+            format!("// 😀 new line\n{TSX}"),
+        ),
+    ] {
+        let source = uri(&project.0.join(name));
+        client.open(&source, language, &original);
+        let original_tokens = client.request(
+            "textDocument/semanticTokens/full",
+            json!({"textDocument":{"uri":source}}),
+        );
+        let supplied_tokens = client.request(
+            "textDocument/semanticTokens/full",
+            json!({"textDocument":{"uri":source},"sourceText":supplied}),
+        );
+        assert_ne!(
+            original_tokens, supplied_tokens,
+            "sourceText must affect {language} tokens"
+        );
+        assert_eq!(
+            original_tokens,
+            client.request(
+                "textDocument/semanticTokens/full",
+                json!({"textDocument":{"uri":source}})
+            ),
+            "temporary snapshot must not replace the open overlay"
+        );
+        client.change(&source, 2, &supplied);
+        assert_eq!(
+            supplied_tokens,
+            client.request(
+                "textDocument/semanticTokens/full",
+                json!({"textDocument":{"uri":source}})
+            ),
+            "snapshot and subsequent didChange must produce identical tokens"
+        );
+        assert_eq!(
+            client.request(
+                "textDocument/semanticTokens/full",
+                json!({"textDocument":{"uri":source},"sourceText":""})
+            )["data"],
+            json!([])
+        );
+        assert_eq!(
+            supplied_tokens,
+            client.request(
+                "textDocument/semanticTokens/full",
+                json!({"textDocument":{"uri":source}})
+            )
+        );
+    }
+}
+
+#[test]
+fn semantic_source_snapshot_does_not_leave_an_overlay_for_a_closed_file() {
+    let project = Project::new("closed-source-snapshot");
+    let mut client = project.client(false);
+    let source = uri(&project.0.join("theme.xcss"));
+    let disk = client.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":source}}),
+    );
+    let supplied = client.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":source},"sourceText":".aMuchLongerClass { color: red; }"}),
+    );
+    assert_ne!(disk, supplied);
+    assert_eq!(
+        disk,
+        client.request(
+            "textDocument/semanticTokens/full",
+            json!({"textDocument":{"uri":source}})
+        )
+    );
+}
+
 fn hello_highlighted(client: &mut Client, source: &str) -> bool {
     let tokens = client.request(
         "textDocument/semanticTokens/full",
